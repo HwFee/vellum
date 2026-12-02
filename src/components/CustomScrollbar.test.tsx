@@ -1,6 +1,6 @@
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { useRef } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CustomScrollbar } from "./CustomScrollbar";
 
 function Harness() {
@@ -45,6 +45,48 @@ function getParts() {
 }
 
 describe("CustomScrollbar", () => {
+  it("coalesces scroll geometry work and cancels pending work on unmount", () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.set(++id, callback);
+      return id;
+    });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((frame) => {
+      frames.delete(frame);
+    });
+    try {
+      const view = render(<Harness />);
+      const { host, thumb } = getParts();
+      const readHeight = vi.fn(() => 1000);
+      Object.defineProperty(host, "scrollHeight", { configurable: true, get: readHeight });
+      Object.defineProperty(host, "clientHeight", { configurable: true, value: 100 });
+      act(() => {
+        for (let i = 0; i < 20; i++) {
+          host.scrollTop = i * 10;
+          host.dispatchEvent(new Event("scroll"));
+        }
+      });
+      expect(readHeight).not.toHaveBeenCalled();
+      act(() => {
+        const callbacks = [...frames.values()];
+        frames.clear();
+        callbacks.forEach((callback) => callback(16));
+      });
+      expect(readHeight).toHaveBeenCalledTimes(1);
+      expect(thumb.style.height).toBe("24px");
+      expect(parseFloat(thumb.style.top)).toBeCloseTo(190 / 900 * 76);
+      view.rerender(<Harness />);
+      expect(thumb.style.height).toBe("24px");
+      fireEvent.scroll(host);
+      view.unmount();
+      expect(frames.size).toBe(0);
+    } finally {
+      cancel.mockRestore();
+      raf.mockRestore();
+    }
+  });
+
   it("maps thumb drag distance to scroll position proportionally", () => {
     render(<Harness />);
     const { host, thumb } = getParts();

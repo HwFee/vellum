@@ -39,11 +39,11 @@ import { useSearchState } from "./hooks/useSearchState";
 import { useSmoothNav } from "./hooks/useSmoothNav";
 import { useTheme } from "./hooks/useTheme";
 import { fileNameToTitle } from "./lib/path";
+import { PreloadedMarkdownDocument as MarkdownDocument } from "./lib/markdownModule";
 import type { SidebarTab } from "./lib/library";
 
 // 代码分割：react-markdown + rehype/remark + 语法高亮是体积最大的依赖，
 // 懒加载后首屏（顶栏/空状态）先行渲染，文档引擎在后台加载。
-const MarkdownDocument = lazy(() => import("./components/MarkdownDocument"));
 const ExportPdfView = lazy(() =>
   import("./components/ExportPdfView").then((module) => ({ default: module.ExportPdfView }))
 );
@@ -188,6 +188,7 @@ export default function App({ onStartupVisible }: { onStartupVisible?: () => voi
     reloadTick,
     showReloadNote,
     loadPath,
+    applyPreloadedDocument,
     reloadCurrent,
     handleOpen,
     handleOpenLibrary,
@@ -261,9 +262,16 @@ export default function App({ onStartupVisible }: { onStartupVisible?: () => voi
     scrollHeadingIntoView,
   });
 
+  const [isStartupVisible, setIsStartupVisible] = useState(false);
+  const handleStartupVisible = useCallback(() => {
+    setIsStartupVisible(true);
+    onStartupVisible?.();
+  }, [onStartupVisible]);
+
   // 平台侧绑定（拖放 / 启动管线 / file-changed 分流 / 窗口标题）
   const { isDropTarget, startupResolved } = usePlatformBindings(rt, {
     loadPath,
+    applyPreloadedDocument,
     reloadCurrent,
     setState,
     loadRecent,
@@ -272,16 +280,18 @@ export default function App({ onStartupVisible }: { onStartupVisible?: () => voi
 
   // 初始隐藏窗口的亮窗决策（useStartupWindow 独占 show()）：真实正文要等
   // MarkdownDocument 的 onRendered（布局提交），空态/错误页等 startupResolved
-  const notifyStartupRendered = useStartupWindow(state, startupResolved, onStartupVisible);
+  const notifyStartupRendered = useStartupWindow(state, startupResolved, handleStartupVisible);
   const handleContentRenderedAndReveal = useCallback(() => {
     handleContentRendered();
     notifyStartupRendered();
   }, [handleContentRendered, notifyStartupRendered]);
 
-  // 启动时把最近库列表也拉进 state（空态的「最近库」分组与文件分组共用一次挂载）
+  // 延后非关键的最近库列表加载到窗口可见之后（空态落定后立即加载以显示「最近库」分组）
   useEffect(() => {
-    void loadLibraries();
-  }, [loadLibraries]);
+    if (isStartupVisible || (startupResolved && state.status === "empty")) {
+      void loadLibraries();
+    }
+  }, [isStartupVisible, startupResolved, state.status, loadLibraries]);
 
   // 全局快捷键（最后接线：收齐全部 handler）
   useGlobalShortcuts(rt, {
@@ -603,9 +613,8 @@ export default function App({ onStartupVisible }: { onStartupVisible?: () => voi
       <CustomScrollbar containerRef={scrollRef} contentRef={contentRef} />
       {/* 跳底按钮是正文的装置：设置视图里没有「文档底部」可言 */}
       {state.status === "ready" && !isSettingsOpen && !isExportOpen && <JumpToBottom containerRef={scrollRef} />}
-      {/* 悬停预览层（脚注浮笺 / wikilink 笺页卡）：ready 阅读视图的增强，
-          委托监听挂在滚动容器上，不进 components 映射（引用稳定性） */}
-      {state.status === "ready" && !isSettingsOpen && !isExportOpen && (
+      {/* 悬停预览层（脚注浮笺 / wikilink 笺页卡）：窗口亮出后再按需挂载，不抢首屏渲染与 chunk 加载 */}
+      {isStartupVisible && state.status === "ready" && !isSettingsOpen && !isExportOpen && (
         <Suspense fallback={null}>
           <HoverPreviewLayer
             containerRef={scrollRef}

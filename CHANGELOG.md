@@ -4,7 +4,45 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.13.3] - 2026-12-02
+
+### 修复
+
+- **支持同级与上级相对路径本地图片**：新增 `resolve_local_asset_path_with_root` 与 `resolve_asset_to_data_url_with_root`。库模式下允许引用所属库根（`Opened.library.root`）内的相对图片资产；单文件模式下允许最多向上 3 级（`MAX_ASSET_PARENT_ASCENT = 3`）的同级/上级相对路径（如 `../report_assets/*.png`），同时继续在用户主目录与文件系统根边界止步，并增加图片扩展名白名单与 URL `?`/`#` 参数剥离，仍严格拦截编码目录穿越与跨目录绝对路径。
+
+### 优化
+
+- **冷启动至首屏完整渲染再提速**（2026-12-02）：
+  - 关闭 `tauri` 默认 `compression` feature，避免内嵌的 `.woff2` 字体和静态 chunk 在 `tauri.localhost` 协议响应时做二次 Brotli 解压阻塞 UI 线程。
+  - 将 `TsangerJinKai02-W04/W05` 无损拆分为互斥的核心集（`"TsangerJinKai02"`，各 ~1.06MB，覆盖 ASCII/拉丁、标点与 GB2312 一级汉字及 UI 字形）与扩展集（`"TsangerJinKai02 Ext"`，各 ~3.96MB，`font-display: swap`，不阻塞首屏字体门禁）。
+  - Rust `main()` 在读取命令行路径后立即后台线程并行预读与解析文档，入口模块在 React 挂载前通过 `take_startup_document` 单跳直取，省去「React 挂载 → `drain_pending_open_paths` → `load_document`」串行往返。
+  - 新增 `readSetting()`，通过单次 `store.entries()` 批量读取 `settings.json` 并缓存，合并启动期十余次独立 `plugin:store|get` IPC；同时将 `HoverPreviewLayer` 与 `loadLibraries()` 延后至窗口可见（或空态落定）后挂载。
+  - 真机冷启动实测（`scripts/bench-startup.mjs`，5 次取中位数）：`sample.md` 窗口亮出 `819.6ms → 604.5ms`（−26.2%），完整渲染 `826.8ms → 663.1ms`（−19.8%）。
+- **文内搜索复用解析结果**：每个已挂载文档只缓存一份未被插件修改的 Markdown 语法树；每轮转换使用独立副本，保留完整源码与绝对偏移。换原文即替换缓存，超过 1,048,576 个 UTF-16 单元的原文不缓存，避免为超大文件额外保留语法树。标题分配改用按级别与文本建立的索引及顺序游标，重复标题的 slug 后缀也不再从头枚举。
+- **全库检索改为线性扫描**：查询只建一次 KMP 前缀表，ASCII 行走字节路径，Unicode 行保留逐字符小写序列语义；达到命中配额即停止。无命中行不分配字符数组，命中行只展开到最后一份摘录边界。重叠命中、İ / K / ẞ、tab、CRLF、码点偏移和原有截断规则由差分及端到端测试验证。
+- **滚动条合并更新**：滚动与尺寸事件每帧最多测量一次，滑块尺寸与位置直接更新 DOM，移除两项随滚动变化的 React state；卸载时取消尚未执行的帧回调。
+- **入口延后加载高亮依赖**：设置页代码样张按需加载；分块明确保留 React 与字符解码器的共享依赖，避免高亮分块反过来成为入口的静态依赖。入口及其静态依赖的未压缩 JavaScript 合计约 547KB → 438KB（约 −20%，不等同于冷启动耗时）；`PrismLight` 与已注册语言集合保持不变。分块分析报告只在 `npm run build:analyze` 时生成，默认构建不再将报告嵌入桌面程序。
+- **可复现基准**：新增 `scripts/bench-markdown-search.bench.tsx`（jsdom 中已挂载文档连续改词）与 `scripts/bench-reader-search.mjs`（release WebView2 中改词到绘制完成，含 GC 后 JS 堆大小）。真机脚本要求独占实例、使用固定合成文档、两次预热和九次采样，并在退出后恢复原有设置；库检索继续使用 `scripts/bench-library-search.mjs`。
+
+### 启动
+
+- **提前加载文档引擎**：启动 IPC 与 Markdown 模块加载并行。预载完成时直接同步挂载引擎，省去首次 `React.lazy` 的异步切换；每次挂载固定同一渲染器，后续搜索和热重载不会因此重建 iframe。
+- **正文与字体就绪即亮窗**：仍由正文布局提交回调决定文档可显示，移除隐藏窗口中的两帧等待与 100ms 兜底延迟。Windows 文件关联查询和写入改用 Win32 注册表 API，启动不再创建 `reg.exe` 子进程，并保持用户级、幂等和 Unicode 路径支持。
+- **完整渲染计时**：`node scripts/bench-startup.mjs <release.exe> <document.md> 5` 每次创建新进程，确认正文、字体、可见窗口与两帧绘制全部完成，图片等待解码；记录分阶段耗时与资源加载时间，结束后恢复设置及阅读位置数据。测量使用预热的系统与 WebView 缓存。
+
+### 2026-10-25 本机测量
+
+Windows / WebView2 155，release 构建。启动从创建进程开始计时，比较启动专项开始前与最终版本；样例每版共 10 次，大文档每版 5 次，取中位数。检索比较本轮项目优化前与最终实现：文内检索含绘制，全库检索测预热后的实际 Rust 函数，两次预热、九次采样。
+
+| 场景 | 优化前 | 优化后 |
+|---|---:|---:|
+| `sample.md` 启动至完整渲染 | 970ms | 800ms |
+| 1,000 段文档启动至完整渲染 | 1,241ms | 1,058ms |
+| 1,000 段文档连续改搜索词 | 241ms | 86ms |
+| 16MiB ASCII 库检索，无命中 | 311ms | 50ms |
+| 13.5MiB 混合文本库检索，末尾命中 | 196ms | 138ms |
+
+文内检索场景 GC 后 JS 堆约增加 1.8MiB；缓存只保留当前文档，超过源码预算时停用。原始数据与汇总保留在忽略目录 `outputs/performance-summary.json` 及 `outputs/perf-*.json*`，不能将本机结果外推为其它机器、磁盘冷缓存或网络图片加载时间。前端 1,043 项与 Rust 159 项测试通过；库目标严格 Clippy 通过，全项目严格 Clippy 仍有 `main.rs` 原有的三项告警（复杂返回类型、条件链、测试模块位置）。
 
 ## [1.13.2] - 2026-10-02
 

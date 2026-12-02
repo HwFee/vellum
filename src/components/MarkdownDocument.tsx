@@ -12,6 +12,7 @@ import { rehypeObsidian } from "../lib/rehypeObsidian";
 import { rehypeSearchHighlights } from "../lib/rehypeSearchHighlights";
 import { kamiSchema, urlTransform } from "../lib/kamiSchema";
 import { REMARK_PLUGINS } from "../lib/remarkPlugins";
+import { createRemarkParseCache } from "../lib/remarkParseCache";
 import { useHeadingIdResolver } from "../hooks/useHeadingIdResolver";
 import { useMarkdownComponents } from "./markdownComponents";
 import type { OutlineHeading } from "../types";
@@ -75,6 +76,10 @@ const MarkdownBody = memo(function MarkdownBody({
   onToggleTask,
 }: MarkdownBodyProps) {
   const resolveHeadingId = useHeadingIdResolver(headings);
+  const remarkPlugins = useMemo<PluggableList>(
+    () => [...REMARK_PLUGINS, createRemarkParseCache()],
+    []
+  );
 
   const isTrustedMdlog = useMemo(
     () => /^\uFEFF?\s*<!--\s*mdlog:v1/.test(markdown),
@@ -133,7 +138,7 @@ const MarkdownBody = memo(function MarkdownBody({
 
   return (
     <ReactMarkdown
-      remarkPlugins={REMARK_PLUGINS}
+      remarkPlugins={remarkPlugins}
       rehypePlugins={rehypePlugins}
       urlTransform={urlTransform}
       components={components}

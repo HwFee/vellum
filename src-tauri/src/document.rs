@@ -54,6 +54,20 @@ fn is_markdown_extension(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+const MAX_ASSET_PARENT_ASCENT: usize = 3;
+
+fn is_supported_image_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .is_some_and(|ext| {
+            matches!(
+                ext.as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "avif"
+            )
+        })
+}
+
 fn mime_type_for_path(path: &Path) -> &'static str {
     match path
         .extension()
@@ -68,6 +82,7 @@ fn mime_type_for_path(path: &Path) -> &'static str {
         Some("webp") => "image/webp",
         Some("bmp") => "image/bmp",
         Some("ico") => "image/x-icon",
+        Some("avif") => "image/avif",
         _ => "application/octet-stream",
     }
 }
@@ -120,11 +135,29 @@ pub fn load_markdown_file(path: &Path) -> Result<LoadedDocument, String> {
     })
 }
 
+fn has_encoded_traversal(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    lower.contains("%2f") || lower.contains("%5c") || lower.contains("%2e%2e")
+}
+
+fn strip_url_query_and_fragment(raw: &str) -> &str {
+    match raw.find(['?', '#']) {
+        Some(idx) => &raw[..idx],
+        None => raw,
+    }
+}
+
 /// Resolve an asset source against the directory that anchors local paths
-/// (the loaded document's parent directory). `http:`, `https:` and `data:`
-/// sources are classified as `Remote`; everything else must stay inside the
-/// anchor directory.
-pub fn resolve_local_asset_path(anchor_dir: &Path, asset_src: &str) -> Result<AssetRef, String> {
+/// (the loaded document's parent directory) and an optional library root.
+/// `http:`, `https:` and `data:` sources are classified as `Remote`; local assets
+/// must be supported image files within the library root (when in library mode)
+/// or within up to `MAX_ASSET_PARENT_ASCENT` parent levels without escaping the
+/// user home directory or filesystem root (when in single-file mode).
+pub fn resolve_local_asset_path_with_root(
+    anchor_dir: &Path,
+    library_root: Option<&Path>,
+    asset_src: &str,
+) -> Result<AssetRef, String> {
     if asset_src.starts_with("http://")
         || asset_src.starts_with("https://")
         || asset_src.starts_with("data:")
@@ -132,32 +165,79 @@ pub fn resolve_local_asset_path(anchor_dir: &Path, asset_src: &str) -> Result<As
         return Ok(AssetRef::Remote(asset_src.to_string()));
     }
 
-    let decoded = urlencoding::decode(asset_src)
+    if has_encoded_traversal(asset_src) {
+        return Err("Asset path escapes the Markdown directory: encoded traversal".to_string());
+    }
+
+    let stripped = strip_url_query_and_fragment(asset_src);
+    let decoded = urlencoding::decode(stripped)
         .map_err(|error| format!("Invalid asset URL: {error}"))?
         .replace('\\', "/");
 
     let asset_path = PathBuf::from(decoded);
 
+    let canonical_anchor_dir = dunce::canonicalize(anchor_dir)
+        .map_err(|error| format!("Cannot canonicalize anchor directory: {error}"))?;
+
+    let canonical_allowed_root = if let Some(root) = library_root {
+        dunce::canonicalize(root)
+            .map_err(|error| format!("Cannot canonicalize library root: {error}"))?
+    } else if asset_path.is_absolute() {
+        canonical_anchor_dir.clone()
+    } else {
+        let parent_steps = asset_path
+            .components()
+            .filter(|c| matches!(c, std::path::Component::ParentDir))
+            .count();
+        if parent_steps > MAX_ASSET_PARENT_ASCENT {
+            return Err(
+                "Asset path escapes the Markdown directory: too many parent segments".to_string(),
+            );
+        }
+        let home = home_dir();
+        let mut allowed = canonical_anchor_dir.clone();
+        for _ in 0..parent_steps {
+            let next = allowed
+                .parent()
+                .ok_or_else(|| "Asset path escapes the Markdown directory".to_string())?;
+            if next.parent().is_none() || home.as_deref() == Some(next) {
+                return Err("Asset path escapes the Markdown directory".to_string());
+            }
+            allowed = next.to_path_buf();
+        }
+        allowed
+    };
+
     let candidate = if asset_path.is_absolute() {
         asset_path
     } else {
-        anchor_dir.join(asset_path)
+        canonical_anchor_dir.join(&asset_path)
     };
 
     let canonical_candidate =
         dunce::canonicalize(candidate).map_err(|error| format!("Cannot resolve asset: {error}"))?;
 
-    let canonical_anchor_dir = dunce::canonicalize(anchor_dir)
-        .map_err(|error| format!("Cannot canonicalize anchor directory: {error}"))?;
-
-    if !canonical_candidate.starts_with(&canonical_anchor_dir) {
+    if !canonical_candidate.starts_with(&canonical_allowed_root) {
         return Err(format!(
             "Asset path escapes the Markdown directory: {}",
             canonical_candidate.display()
         ));
     }
 
+    if !canonical_candidate.is_file() || !is_supported_image_extension(&canonical_candidate) {
+        return Err(format!(
+            "Unsupported asset file type: {}",
+            canonical_candidate.display()
+        ));
+    }
+
     Ok(AssetRef::Local(canonical_candidate))
+}
+
+/// Resolve an asset source against the directory that anchors local paths
+/// (the loaded document's parent directory).
+pub fn resolve_local_asset_path(anchor_dir: &Path, asset_src: &str) -> Result<AssetRef, String> {
+    resolve_local_asset_path_with_root(anchor_dir, None, asset_src)
 }
 
 /// 原文件的主导换行风格：出现 CRLF 即按 CRLF 处理，否则 LF。
@@ -261,8 +341,12 @@ pub fn save_markdown_file(path: &Path, content: &str) -> Result<SaveOutcome, Str
     })
 }
 
-pub fn resolve_asset_to_data_url(anchor_dir: &Path, asset_src: &str) -> Result<String, String> {
-    match resolve_local_asset_path(anchor_dir, asset_src)? {
+pub fn resolve_asset_to_data_url_with_root(
+    anchor_dir: &Path,
+    library_root: Option<&Path>,
+    asset_src: &str,
+) -> Result<String, String> {
+    match resolve_local_asset_path_with_root(anchor_dir, library_root, asset_src)? {
         AssetRef::Remote(url) => Ok(url),
         AssetRef::Local(path) => {
             check_file_size(&path)?;
@@ -273,6 +357,10 @@ pub fn resolve_asset_to_data_url(anchor_dir: &Path, asset_src: &str) -> Result<S
             Ok(format!("data:{mime};base64,{encoded}"))
         }
     }
+}
+
+pub fn resolve_asset_to_data_url(anchor_dir: &Path, asset_src: &str) -> Result<String, String> {
+    resolve_asset_to_data_url_with_root(anchor_dir, None, asset_src)
 }
 
 /// 库根标记目录：`.vellum` 优先、其次 `.obsidian`（同级都在时 `.vellum` 赢）。

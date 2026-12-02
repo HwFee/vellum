@@ -7,11 +7,27 @@
 }
 
 @font-face {
+  font-family: "TsangerJinKai02 Ext";
+  src: url("/fonts/TsangerJinKai02-W04-ext.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "TsangerJinKai02";
   src: url("/fonts/TsangerJinKai02-W05.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: block;
+}
+
+@font-face {
+  font-family: "TsangerJinKai02 Ext";
+  src: url("/fonts/TsangerJinKai02-W05-ext.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
 }
 
 @font-face {
@@ -63,7 +79,7 @@
      --font-cjk-tail / --font-mono-tail 是**兜底尾巴**：用户选了字面时，JS 写进来的
      值形如 `"思源宋体", var(--font-cjk-tail)`，换字面的同时这一段尾巴原样保留。 */
   --font-cjk-tail: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", Charter, Georgia, Palatino;
-  --font-cjk: "TsangerJinKai02", var(--font-cjk-tail);
+  --font-cjk: "TsangerJinKai02", "TsangerJinKai02 Ext", var(--font-cjk-tail);
   --font-latin: var(--font-cjk);
   --font-mono-tail: "SF Mono", "Fira Code", Consolas, Monaco, "TsangerJinKai02", "Source Han Serif SC";
   --font-mono: "JetBrains Mono", var(--font-mono-tail);

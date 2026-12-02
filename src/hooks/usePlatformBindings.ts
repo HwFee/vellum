@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useRef, useState } from "react";
 import { fileNameToTitle, isMarkdownPath, isSamePath } from "../lib/path";
+import { consumeStartupDocumentPreload, type StartupDocumentOutcome } from "../lib/startupPreload";
 import type { DocumentState, LoadedDocument } from "../types";
 import type { AppRuntime, LoadOptions } from "./useAppRuntime";
 
@@ -26,6 +27,7 @@ export function usePlatformBindings(
   rt: AppRuntime,
   deps: {
     loadPath: (path: string, options?: LoadOptions) => Promise<void>;
+    applyPreloadedDocument?: (outcome: StartupDocumentOutcome) => void;
     reloadCurrent: (preloaded?: LoadedDocument) => Promise<void>;
     setState: (state: DocumentState) => void;
     loadRecent: () => Promise<string[]>;
@@ -37,7 +39,7 @@ export function usePlatformBindings(
   /// open-dropped-folder 事件都可能带同一个目录来——上一次「文件夹装入请求」的
   /// 路径 + 时间戳记在这里，300ms 内同路径的第二次不再重复打开
   const lastFolderDropRef = useRef<{ path: string; at: number } | null>(null);
-  const { loadPath, reloadCurrent, setState, loadRecent, state } = deps;
+  const { loadPath, applyPreloadedDocument, reloadCurrent, setState, loadRecent, state } = deps;
   const [isDropTarget, setIsDropTarget] = useState(false);
   const [startupResolved, setStartupResolved] = useState(false);
   const startupLoaded = useRef(false);
@@ -201,6 +203,19 @@ export function usePlatformBindings(
           console.error("close-requested registration failed", error);
         });
 
+      const preloadedPromise = consumeStartupDocumentPreload();
+      if (preloadedPromise !== null) {
+        const preloaded = await preloadedPromise;
+        if (cancelled) return;
+        if (preloaded !== null && applyPreloadedDocument) {
+          openRequestSeenRef.current = true;
+          startupLoaded.current = true;
+          applyPreloadedDocument(preloaded);
+          setStartupResolved(true);
+          return;
+        }
+      }
+
       // 最近列表与 pending drain 并行：互不依赖，谁先到谁先用；
       // 原来串行把「drain → loadRecent」叠在一起，白屏时间直接加倍。
       const recentsPromise = loadRecent().catch(() => [] as string[]);
@@ -232,7 +247,7 @@ export function usePlatformBindings(
     };
     // loadPath / loadRecent / setState 都是稳定引用（rt ref 与 useCallback），
     // 挂载时注册一次的语义与拆分前一致
-  }, [editorRef, loadPath, loadRecent, setState]);
+  }, [editorRef, loadPath, applyPreloadedDocument, loadRecent, setState]);
 
   // 监听后端文件变更事件：先分流「我方写入回声 / 外部变更」，再决定是否热重载
   useEffect(() => {

@@ -17,7 +17,7 @@ const argOf = (name, fallback) => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 
-const NOTE = argOf("--file", "C:/Users/17445/Desktop/Wisdom/wiki/projects/checkin-archive/2026-07-17--2026-09-06.md");
+const NOTE = argOf("--file", "C:/Users/HwFee/Desktop/Wisdom/wiki/projects/checkin-archive/2026-07-17--2026-09-06.md");
 const PORT = argOf("--port", "9222");
 const EXE = argOf("--exe", "src-tauri/target/release/vellum.exe");
 const KEEP = args.includes("--keep");

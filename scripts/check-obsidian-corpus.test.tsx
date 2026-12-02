@@ -62,7 +62,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 /// 语料库路径可用环境变量覆盖（换库、或指向一份语料样本时不必改代码）
-const VAULT_ROOT = process.env.VELLUM_VAULT ?? "C:/Users/17445/Desktop/wisdom";
+const VAULT_ROOT = process.env.VELLUM_VAULT ?? "C:/Users/HwFee/Desktop/wisdom";
 
 /// 递归时跳过的目录名：点目录（`.obsidian` 等）与依赖目录都不是笔记
 const SKIP_DIR_NAMES = new Set(["node_modules"]);

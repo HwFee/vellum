@@ -1221,7 +1221,7 @@ describe("kami.css 字体三槽变量", () => {
   it(":root 声明三槽基变量与两条兜底尾巴，--serif / --mono 由它们合成", () => {
     const root = css.match(/:root\s*\{[^}]*\}/s)?.[0] ?? "";
     expect(root).toMatch(/--font-cjk-tail:\s*"Source Han Serif SC"/);
-    expect(root).toMatch(/--font-cjk:\s*"TsangerJinKai02",\s*var\(--font-cjk-tail\)/);
+    expect(root).toMatch(/--font-cjk:\s*"TsangerJinKai02",\s*"TsangerJinKai02 Ext",\s*var\(--font-cjk-tail\)/);
     expect(root).toMatch(/--font-mono-tail:\s*"SF Mono"/);
     expect(root).toMatch(/--font-mono:\s*"JetBrains Mono",\s*var\(--font-mono-tail\)/);
     expect(root).toMatch(/--serif:\s*var\(--font-latin\),\s*var\(--font-cjk\),\s*serif/);

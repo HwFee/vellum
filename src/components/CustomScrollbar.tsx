@@ -9,8 +9,6 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [thumbHeight, setThumbHeight] = useState(0);
-  const [thumbTop, setThumbTop] = useState(0);
   const hideTimeoutRef = useRef<number | undefined>(undefined);
   const draggingRef = useRef(false);
   const dragStartYRef = useRef(0);
@@ -29,16 +27,19 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
 
   function updateThumb() {
     const container = containerRef.current;
-    if (!container || container.clientHeight === 0 || container.scrollHeight === 0) return;
+    const thumb = thumbRef.current;
+    if (!container || !thumb) return;
 
     const trackHeight = container.clientHeight;
     const contentHeight = container.scrollHeight;
+    if (trackHeight === 0 || contentHeight === 0) return;
     const scrollable = Math.max(0, contentHeight - trackHeight);
 
     const height = Math.max((trackHeight / contentHeight) * trackHeight, 24);
     const top = scrollable > 0 ? (container.scrollTop / scrollable) * (trackHeight - height) : 0;
-    setThumbHeight(height);
-    setThumbTop(top);
+    // Geometry follows scrolling without scheduling a React render for every position.
+    thumb.style.height = `${height}px`;
+    thumb.style.top = `${top}px`;
   }
 
   useEffect(() => {
@@ -47,14 +48,24 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
     if (!container) return;
 
     let mounted = true;
+    let frame: number | null = null;
+    let initialFrame: number | null = null;
+
+    function scheduleThumb() {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        updateThumb();
+      });
+    }
 
     function handleScroll() {
-      updateThumb();
+      scheduleThumb();
       show();
     }
 
     function handleMouseEnter() {
-      updateThumb();
+      scheduleThumb();
       show();
     }
 
@@ -86,9 +97,7 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
     container.addEventListener("mouseleave", handleMouseLeave);
     document.addEventListener("mousemove", handleMouseMove);
 
-    const resizeObserver = new ResizeObserver(() => {
-      updateThumb();
-    });
+    const resizeObserver = new ResizeObserver(scheduleThumb);
     resizeObserver.observe(container);
     if (content) {
       resizeObserver.observe(content);
@@ -96,15 +105,16 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
 
     // 等布局和字体加载完成后再计算并显示一次
     function initialShow() {
-      updateThumb();
+      scheduleThumb();
       const c = containerRef.current;
       if (c && c.scrollHeight > c.clientHeight) {
         show();
       }
     }
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+    initialFrame = requestAnimationFrame(() => {
+      initialFrame = requestAnimationFrame(() => {
+        initialFrame = null;
         if (mounted) initialShow();
       });
     });
@@ -117,6 +127,8 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
 
     return () => {
       mounted = false;
+      if (frame !== null) cancelAnimationFrame(frame);
+      if (initialFrame !== null) cancelAnimationFrame(initialFrame);
       container.removeEventListener("scroll", handleScroll);
       container.removeEventListener("mouseenter", handleMouseEnter);
       container.removeEventListener("mouseleave", handleMouseLeave);
@@ -205,7 +217,7 @@ export function CustomScrollbar({ containerRef, contentRef }: CustomScrollbarPro
       <div
         ref={thumbRef}
         className="custom-scrollbar__thumb"
-        style={{ height: thumbHeight, top: thumbTop }}
+        style={{ height: 0, top: 0 }}
         onMouseDown={handleThumbMouseDown}
       />
     </div>

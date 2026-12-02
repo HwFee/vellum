@@ -88,6 +88,11 @@ describe("extractOutline", () => {
     expect(outline.map((h) => h.id)).toEqual(["title", "title-1", "title-2"]);
   });
 
+  it("preserves suffix collisions with headings that already end in a number", () => {
+    expect(extractOutline("# A\n# A-1\n# A\n# A\n# A-2\n# A\n").map((h) => h.id))
+      .toEqual(["a", "a-1", "a-2", "a-3", "a-2-1", "a-4"]);
+  });
+
   it("handles Chinese headings", () => {
     const markdown = `# 第一章\n## 第一节\n`;
     expect(extractOutline(markdown)).toEqual([

@@ -1,4 +1,4 @@
-import { getSettingsStore } from "./settings";
+import { getSettingsStore, invalidateSettingsCache, readSetting } from "./settings";
 import { parseThemePreference, type ThemePreference } from "./theme";
 import { parseHeadingScript, type HeadingScript } from "./headingLabels";
 
@@ -41,14 +41,13 @@ function pickBoolean(value: unknown, fallback: boolean): boolean {
  */
 export async function loadAppPreferences(): Promise<AppPreferences> {
   try {
-    const store = await getSettingsStore();
     const [sidebarOpenOnLaunch, autoCheckUpdates, theme, ctrlWheelFontSize, headingScript] =
       await Promise.all([
-        store.get<unknown>(SIDEBAR_OPEN_ON_LAUNCH_KEY),
-        store.get<unknown>(AUTO_CHECK_UPDATES_KEY),
-        store.get<unknown>(THEME_KEY),
-        store.get<unknown>(CTRL_WHEEL_FONT_SIZE_KEY),
-        store.get<unknown>(HEADING_SCRIPT_KEY),
+        readSetting<unknown>(SIDEBAR_OPEN_ON_LAUNCH_KEY),
+        readSetting<unknown>(AUTO_CHECK_UPDATES_KEY),
+        readSetting<unknown>(THEME_KEY),
+        readSetting<unknown>(CTRL_WHEEL_FONT_SIZE_KEY),
+        readSetting<unknown>(HEADING_SCRIPT_KEY),
       ]);
     return {
       sidebarOpenOnLaunch: pickBoolean(
@@ -78,6 +77,7 @@ export async function saveAppPreference<K extends keyof AppPreferences>(
     const store = await getSettingsStore();
     await store.set(key, value);
     await store.save();
+    invalidateSettingsCache();
   } catch (error) {
     console.warn(`appPreferences Store save failed (${key}):`, error);
   }

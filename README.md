@@ -93,6 +93,7 @@ npm install
 npm run dev          # 启动 Vite 开发服务器（端口 1420）
 npm test             # 运行前端单元测试（Vitest）
 npm run build        # 类型检查 + 前端生产构建
+npm run build:analyze # 额外生成 dist/stats.html 分块分析报告
 npm run tauri build  # 打包桌面安装包
 ```
 

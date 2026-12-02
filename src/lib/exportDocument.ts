@@ -105,7 +105,7 @@ export function escapeCssContentString(value: string): string {
 export function buildExportPageStyle(title: string): string {
   const footer = escapeCssContentString(title + " · 素笺");
   const font =
-    'font-family: "TsangerJinKai02", "Source Han Serif SC", serif; font-size: 9pt; color: #6b6a64;';
+    'font-family: "TsangerJinKai02", "TsangerJinKai02 Ext", "Source Han Serif SC", serif; font-size: 9pt; color: #6b6a64;';
   return [
     "@page {",
     "  @top-right { content: counter(page); " + font + " }",

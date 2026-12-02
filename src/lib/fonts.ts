@@ -60,7 +60,11 @@ export function quoteFontFamily(name: string): string {
  */
 export function fontSlotValue(slot: FontSlot, name: string): string {
   const quoted = quoteFontFamily(name);
-  if (slot === "cjk") return `${quoted}, var(--font-cjk-tail)`;
+  if (slot === "cjk") {
+    return name === "TsangerJinKai02"
+      ? `${quoted}, "TsangerJinKai02 Ext", var(--font-cjk-tail)`
+      : `${quoted}, var(--font-cjk-tail)`;
+  }
   if (slot === "mono") return `${quoted}, var(--font-mono-tail)`;
   return `${quoted}, var(--font-cjk)`;
 }

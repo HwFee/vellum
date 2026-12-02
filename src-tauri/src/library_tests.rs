@@ -239,6 +239,21 @@ fn search_dense_single_line_still_capped_at_twenty() {
 }
 
 #[test]
+fn search_dense_long_line_keeps_full_snippet_boundaries() {
+    let root = TestDir::new("vellum_library_dense_long_snippet_test");
+    write(root.path(), "long.md", &format!("{}\t𠀀\r\n", "x".repeat(1024 * 1024)));
+    let result = search_library(root.path(), "XX").unwrap();
+    let matches = &result.files[0].matches;
+    assert_eq!(matches.len(), 20);
+    for (index, hit) in matches.iter().enumerate() {
+        assert_eq!(hit.match_start, index);
+        assert_eq!(hit.match_len, 2);
+        assert!(hit.snippet.ends_with('…'));
+        assert_eq!(hit.snippet.chars().count(), index + 2 + 60 + 1);
+    }
+}
+
+#[test]
 fn search_overlapping_hits_are_all_reported() {
     let root = TestDir::new("vellum_library_search_overlap_test");
     write(root.path(), "o.md", "aaaa\n");

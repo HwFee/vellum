@@ -56,6 +56,29 @@ function stubRects(entries: Array<[Element, { top: number; height: number }]>) {
 }
 
 describe("MarkdownDocument", () => {
+  it("restores identical sanitized content after repeated searches through a cached parse", () => {
+    const markdown = ["---", "title: 缓存", "---", "", "# 标题", "",
+      "> [!tip] 提示", "> alpha beta", "", "- [ ] alpha beta", "",
+      "价格 $5 和 $10；公式 $x^2$。", "", '<div onclick="alert(1)">alpha beta</div>',
+      "", "```ts", "const alpha = 1", "```", ""].join("\n");
+    const headings = extractOutline(markdown);
+    const onToggleTask = vi.fn();
+    const view = render(<MarkdownDocument markdown={markdown} headings={headings} onToggleTask={onToggleTask} />);
+    const initial = view.container.innerHTML;
+    const code = view.container.querySelector(".code-block");
+    for (const query of ["alpha", "beta", "alpha", ""]) {
+      view.rerender(<MarkdownDocument markdown={markdown} headings={headings}
+        onToggleTask={onToggleTask} searchQuery={query} />);
+      expect(view.container.querySelector("[onclick]")).toBeNull();
+      expect(view.container.querySelector(".code-block")).toBe(code);
+      expect(view.container.querySelectorAll(".katex").length).toBe(1);
+    }
+    expect(view.container.innerHTML).toBe(initial);
+    fireEvent.click(view.container.querySelector('input[type="checkbox"]')!);
+    expect(onToggleTask).toHaveBeenCalledTimes(1);
+    expect(markdown.slice(onToggleTask.mock.calls[0][0])).toMatch(/^- \[ \] alpha beta/);
+  });
+
   it("renders headings, lists, tables, quotes, and code", async () => {
     const markdown = [
       "# Title",

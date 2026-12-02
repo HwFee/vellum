@@ -12,14 +12,10 @@
 #[cfg(windows)]
 use std::env;
 #[cfg(windows)]
-use std::os::windows::process::CommandExt;
-#[cfg(windows)]
-use std::process::Command;
-
-/// Windows 进程创建标志：不创建可见的控制台窗口。
-/// 防止 `reg.exe` 在 Windows 11 上弹出 Windows Terminal 窗口。
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyW, RegGetValueW, RegSetValueExW,
+    HKEY_CURRENT_USER, REG_NONE, REG_SZ, RRF_RT_REG_SZ,
+};
 
 #[cfg(windows)]
 const PROG_ID: &str = "Markdown Document";
@@ -28,39 +24,64 @@ const PROG_ID_DESC: &str = "Markdown document";
 #[cfg(windows)]
 const EXTENSIONS: &[&str] = &[".md", ".markdown"];
 
-/// 创建一个带有 `CREATE_NO_WINDOW` 标志的 `reg` 命令，避免弹出终端窗口。
 #[cfg(windows)]
-fn reg_command(args: &[&str]) -> Command {
-    let mut cmd = Command::new("reg");
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.args(args);
-    cmd
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// 设置注册表项的默认（无名）值为 REG_SZ。`reg add` 会在项不存在时一并创建。
+/// Existing callers use HKCU paths; Win32 APIs take the hive separately.
+#[cfg(windows)]
+fn subkey(key: &str) -> Option<Vec<u16>> {
+    key.strip_prefix("HKCU\\").map(wide)
+}
+
+#[cfg(windows)]
+fn reg_write(key: &str, name: Option<&str>, kind: u32, data: &[u16]) {
+    let Some(key) = subkey(key) else { return };
+    let name = name.map(wide);
+    let mut handle = std::ptr::null_mut();
+    // Inputs are NUL-terminated UTF-16; the handle is closed on the only successful path.
+    unsafe {
+        if RegCreateKeyW(HKEY_CURRENT_USER, key.as_ptr(), &mut handle) != 0 {
+            return;
+        }
+        let _ = RegSetValueExW(handle, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()),
+            0, kind, data.as_ptr().cast(), std::mem::size_of_val(data) as u32);
+        RegCloseKey(handle);
+    }
+}
+
+/// 设置默认 REG_SZ；直接调用 Win32，避免启动关键路径创建 reg.exe 子进程。
 #[cfg(windows)]
 fn reg_set_default(key: &str, data: &str) {
-    let _ = reg_command(&["add", key, "/ve", "/t", "REG_SZ", "/d", data, "/f"]).status();
+    reg_write(key, None, REG_SZ, &wide(data));
 }
 
 /// 在注册表项下写入一个 REG_NONE 零长值（OpenWithProgids 条目约定为该类型）。
 #[cfg(windows)]
 fn reg_set_none(key: &str, name: &str) {
-    let _ = reg_command(&["add", key, "/v", name, "/t", "REG_NONE", "/f"]).status();
+    reg_write(key, Some(name), REG_NONE, &[]);
 }
 
 /// 读取注册表项的默认值。项或值不存在时返回 `None`。
 #[cfg(windows)]
 fn reg_query_default(key: &str) -> Option<String> {
-    let out = reg_command(&["query", key, "/ve"]).output().ok()?;
-    if !out.status.success() {
-        return None;
+    let key = subkey(key)?;
+    let mut bytes = 0u32;
+    unsafe {
+        if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ,
+            std::ptr::null_mut(), std::ptr::null_mut(), &mut bytes) != 0 || bytes > 131072 {
+            return None;
+        }
+        let mut value = vec![0u16; (bytes as usize).div_ceil(2)];
+        if RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ,
+            std::ptr::null_mut(), value.as_mut_ptr().cast(), &mut bytes) != 0 {
+            return None;
+        }
+        value.truncate(bytes as usize / 2);
+        while value.last() == Some(&0) { value.pop(); }
+        String::from_utf16(&value).ok()
     }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .find(|l| l.contains("(Default)"))
-        .and_then(|l| l.split_once("REG_SZ"))
-        .map(|(_, data)| data.trim().to_string())
 }
 
 /// 注册 `Markdown Document` ProgID 指向当前可执行文件，并把该 ProgID 登记到
@@ -105,3 +126,24 @@ pub fn register_markdown_association() {
 /// 的 `mimeType`），运行时没有注册表可写——空操作。
 #[cfg(not(windows))]
 pub fn register_markdown_association() {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_strings_preserve_unicode_and_terminate_once() {
+        let text = "\"C:\\阅读𠀀\\Vellum.exe\" \"%1\"";
+        let encoded = wide(text);
+        assert_eq!(encoded.last(), Some(&0));
+        assert_eq!(String::from_utf16(&encoded[..encoded.len() - 1]).unwrap(), text);
+        assert_eq!(subkey("HKCU\\Software\\素笺"), Some(wide("Software\\素笺")));
+        assert!(subkey("HKLM\\Software\\素笺").is_none());
+    }
+
+    #[test]
+    fn missing_registry_value_is_a_nonfatal_miss() {
+        let key = format!("HKCU\\Software\\VellumTestMissing-{}", std::process::id());
+        assert_eq!(reg_query_default(&key), None);
+    }
+}

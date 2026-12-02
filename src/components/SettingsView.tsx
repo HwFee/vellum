@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -28,7 +30,8 @@ import type { AppPreferences } from "../lib/appPreferences";
 import type { ThemePreference } from "../lib/theme";
 import type { HeadingScript } from "../lib/headingLabels";
 import { checkForUpdates } from "../lib/updater";
-import { CodeBlock } from "./CodeBlock";
+// A settings-only proof must not pull Prism and its language registry into startup.
+const CodeBlock = lazy(() => import("./CodeBlock").then((module) => ({ default: module.CodeBlock })));
 
 /**
  * 设置页分节：侧栏导航与栏内分节**同源**（新增一个设置域 = 这里加一条 + 栏内加一个分节，
@@ -617,7 +620,9 @@ export function SettingsView({
           {/* 代码样字用与正文同一个 CodeBlock（同一套 kami 高亮与复制钮），
               外层挂 markdown-body 让其继承正文语境，proof-block 收口外边距 */}
           <div className="settings-view__proof-block markdown-body">
-            <CodeBlock code={'print("素笺 · Vellum 0O1lI {}[]")'} language="python" />
+            <Suspense fallback={<pre><code>{'print("素笺 · Vellum 0O1lI {}[]")'}</code></pre>}>
+              <CodeBlock code={'print("素笺 · Vellum 0O1lI {}[]")'} language="python" />
+            </Suspense>
           </div>
         </div>
         {/* 字体三槽：中文 / 西文 / 代码各管一槽。候选项来自本机已装字体（Rust

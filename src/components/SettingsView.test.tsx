@@ -56,7 +56,7 @@ async function setup(options: SetupOptions = {}) {
     />
   );
   // 版本号是挂载后异步取回的：在这里等它落地，免得用例结束后才 setState（React 会告警）
-  await act(async () => {});
+  await act(async () => { await import("./CodeBlock"); });
   return { onSettingsChange, onPreferencesChange, onClearRecent, onExit, view };
 }
 
@@ -129,7 +129,11 @@ describe("SettingsView", () => {
     expect(proof.compareDocumentPosition(cjkRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(proof as HTMLElement).getByText(/quick brown fox/)).toBeInTheDocument();
     // 代码样张 = 正文同一个 CodeBlock（含复制钮与语言标）
-    const block = proof.querySelector(".settings-view__proof-block .code-block");
+    const block = await waitFor(() => {
+      const loaded = proof.querySelector(".settings-view__proof-block .code-block");
+      expect(loaded).toBeInTheDocument();
+      return loaded;
+    });
     expect(block).toHaveTextContent('print("素笺 · Vellum 0O1lI {}[]")');
     expect(within(block as HTMLElement).getByRole("button", { name: "复制" })).toBeInTheDocument();
 

@@ -34,6 +34,7 @@ export function extractOutline(markdown: string): OutlineHeading[] {
 
   const headings: OutlineHeading[] = [];
   const usedIds = new Set<string>();
+  const nextSuffix = new Map<string, number>();
   const lines = markdown.split(/\r?\n/);
 
   function walk(node: Node) {
@@ -48,12 +49,13 @@ export function extractOutline(markdown: string): OutlineHeading[] {
         let baseId = slugify(text) || "heading";
 
         let id = baseId;
-        let suffix = 1;
+        let suffix = nextSuffix.get(baseId) ?? 1;
         while (usedIds.has(id)) {
           id = `${baseId}-${suffix}`;
           suffix += 1;
         }
         usedIds.add(id);
+        nextSuffix.set(baseId, suffix);
 
         headings.push({ id, level: heading.depth as HeadingLevel, text });
       }

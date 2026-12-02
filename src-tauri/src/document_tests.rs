@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::document::{
-    load_markdown_file, resolve_asset_to_data_url, resolve_local_asset_path, AssetRef,
-    LoadedDocument,
+    load_markdown_file, resolve_asset_to_data_url, resolve_local_asset_path,
+    resolve_local_asset_path_with_root, AssetRef, LoadedDocument,
 };
 
 /// Removes the temporary test directory when the test ends, even on panic.
@@ -128,18 +128,70 @@ fn resolve_local_asset_path_keeps_remote_urls_unchanged() {
 }
 
 #[test]
+fn resolve_local_asset_path_allows_sibling_relative_image() {
+    let root = TestDir::new("kami_md_viewer_sibling_asset_test");
+    let reports = root.path().join("reports");
+    let report_assets = root.path().join("report_assets");
+    fs::create_dir_all(&reports).unwrap();
+    fs::create_dir_all(&report_assets).unwrap();
+    let image = report_assets.join("pic.png");
+    fs::write(&image, b"png").unwrap();
+
+    let resolved = resolve_local_asset_path(&reports, "../report_assets/pic.png").unwrap();
+
+    assert_eq!(
+        resolved,
+        AssetRef::Local(dunce::canonicalize(&image).unwrap())
+    );
+}
+
+#[test]
+fn resolve_local_asset_path_rejects_excessive_parent_traversal() {
+    let root = TestDir::new("kami_md_viewer_excessive_traversal_test");
+    let deep = root.path().join("a").join("b").join("c").join("d");
+    fs::create_dir_all(&deep).unwrap();
+    let secret = root.path().join("secret.png");
+    fs::write(&secret, b"png").unwrap();
+
+    let resolved = resolve_local_asset_path(&deep, "../../../../secret.png");
+    assert!(resolved.is_err());
+    assert!(resolved
+        .unwrap_err()
+        .contains("too many parent segments"));
+}
+
+#[test]
+fn resolve_local_asset_path_enforces_library_root_boundary() {
+    let outer = TestDir::new("kami_md_viewer_lib_boundary_test");
+    let vault = outer.path().join("vault");
+    let notes = vault.join("notes");
+    let assets = vault.join("assets");
+    fs::create_dir_all(&notes).unwrap();
+    fs::create_dir_all(&assets).unwrap();
+    let inside = assets.join("pic.png");
+    let outside = outer.path().join("outside.png");
+    fs::write(&inside, b"png").unwrap();
+    fs::write(&outside, b"png").unwrap();
+
+    let ok = resolve_local_asset_path_with_root(&notes, Some(&vault), "../assets/pic.png").unwrap();
+    assert_eq!(ok, AssetRef::Local(dunce::canonicalize(&inside).unwrap()));
+
+    let err = resolve_local_asset_path_with_root(&notes, Some(&vault), "../../outside.png");
+    assert!(err.is_err());
+    assert!(err.unwrap_err().contains("escapes the Markdown directory"));
+}
+
+#[test]
 fn resolve_local_asset_path_rejects_traversal() {
     let root = TestDir::new("kami_md_viewer_traversal_test");
-    let docs = root.path().join("docs");
+    let docs = root.path().join("a").join("b").join("c").join("docs");
     fs::create_dir_all(&docs).unwrap();
     let markdown = docs.join("note.md");
     let secret = root.path().join("secret.png");
-    fs::write(&markdown, "![demo](../secret.png)").unwrap();
+    fs::write(&markdown, "![demo](../../../../secret.png)").unwrap();
     fs::write(&secret, b"png").unwrap();
 
-    // `../secret.png` really exists, so canonicalize succeeds and only the
-    // containment check can reject it.
-    let resolved = resolve_local_asset_path(&docs, "../secret.png");
+    let resolved = resolve_local_asset_path(&docs, "../../../../secret.png");
     assert!(resolved.is_err());
     assert!(resolved
         .unwrap_err()
@@ -170,6 +222,42 @@ fn resolve_local_asset_path_rejects_absolute_outside_directory() {
 
     let resolved = resolve_local_asset_path(root.path(), image.to_string_lossy().as_ref());
     assert!(resolved.is_err());
+}
+
+#[test]
+fn resolve_local_asset_path_rejects_non_image_files() {
+    let root = TestDir::new("kami_md_viewer_non_image_test");
+    let docs = root.path().join("docs");
+    fs::create_dir_all(&docs).unwrap();
+    let secret_txt = root.path().join("secret.txt");
+    let dot_env = root.path().join(".env");
+    fs::write(&secret_txt, b"secret").unwrap();
+    fs::write(&dot_env, b"KEY=VAL").unwrap();
+
+    let err1 = resolve_local_asset_path(&docs, "../secret.txt");
+    assert!(err1.is_err());
+    assert!(err1.unwrap_err().contains("Unsupported asset file type"));
+
+    let err2 = resolve_local_asset_path(&docs, "../.env");
+    assert!(err2.is_err());
+    assert!(err2.unwrap_err().contains("Unsupported asset file type"));
+}
+
+#[test]
+fn resolve_local_asset_path_strips_query_and_fragment() {
+    let root = TestDir::new("kami_md_viewer_query_fragment_test");
+    let reports = root.path().join("reports");
+    let report_assets = root.path().join("report_assets");
+    fs::create_dir_all(&reports).unwrap();
+    fs::create_dir_all(&report_assets).unwrap();
+    let image = report_assets.join("pic.png");
+    fs::write(&image, b"png").unwrap();
+
+    let resolved = resolve_local_asset_path(&reports, "../report_assets/pic.png?v=1#light").unwrap();
+    assert_eq!(
+        resolved,
+        AssetRef::Local(dunce::canonicalize(&image).unwrap())
+    );
 }
 
 #[test]

@@ -130,22 +130,68 @@ fn lower_chars(text: &str) -> Vec<std::char::ToLowercase> {
     text.chars().map(|c| c.to_lowercase()).collect()
 }
 
-/// 返回一行内命中的 char 起始索引列表（大小写不敏感，逐字符小写序列比对）。
-fn find_all(line: &[char], needle_lower: &[std::char::ToLowercase], limit: usize) -> Vec<usize> {
-    let n = needle_lower.len();
-    if n == 0 || line.len() < n {
-        return Vec::new();
+/// KMP 前缀表按「每个原字符的小写序列」建表，保持 İ 等多字符小写的边界。
+fn search_prefix(needle: &[std::char::ToLowercase]) -> Vec<usize> {
+    let mut prefix = vec![0; needle.len()];
+    let mut matched = 0;
+    for index in 1..needle.len() {
+        while matched > 0 && !needle[index].clone().eq(needle[matched].clone()) {
+            matched = prefix[matched - 1];
+        }
+        if needle[index].clone().eq(needle[matched].clone()) {
+            matched += 1;
+        }
+        prefix[index] = matched;
     }
-    line.windows(n)
-        .enumerate()
-        .filter(|(_, left)| {
-            left.iter()
-                .zip(needle_lower)
-                .all(|(c, lower)| c.to_lowercase().eq(lower.clone()))
-        })
-        .map(|(i, _)| i)
-        .take(limit)
-        .collect()
+    prefix
+}
+
+/// 线性扫描，保留重叠命中；达到 quota 即停，不为无命中行分配字符数组。
+fn find_all(
+    line: &str,
+    needle: &[std::char::ToLowercase],
+    ascii_needle: Option<&[u8]>,
+    prefix: &[usize],
+    limit: usize,
+) -> Vec<usize> {
+    let mut hits = Vec::new();
+    if needle.is_empty() || limit == 0 {
+        return hits;
+    }
+    let mut matched = 0;
+    // ASCII 行的字节偏移就是 char 偏移；混合行走 Unicode 路径，不能漏掉 K→k。
+    if let Some(bytes) = ascii_needle.filter(|_| line.is_ascii()) {
+        for (index, byte) in line.bytes().enumerate() {
+            let lower = if byte == b'\t' { b' ' } else { byte.to_ascii_lowercase() };
+            while matched > 0 && lower != bytes[matched] {
+                matched = prefix[matched - 1];
+            }
+            if lower == bytes[matched] {
+                matched += 1;
+            }
+            if matched == bytes.len() {
+                hits.push(index + 1 - bytes.len());
+                if hits.len() == limit { break; }
+                matched = prefix[matched - 1];
+            }
+        }
+    } else {
+        for (index, ch) in line.chars().enumerate() {
+            let lower = if ch == '\t' { ' ' } else { ch }.to_lowercase();
+            while matched > 0 && !lower.clone().eq(needle[matched].clone()) {
+                matched = prefix[matched - 1];
+            }
+            if lower.clone().eq(needle[matched].clone()) {
+                matched += 1;
+            }
+            if matched == needle.len() {
+                hits.push(index + 1 - needle.len());
+                if hits.len() == limit { break; }
+                matched = prefix[matched - 1];
+            }
+        }
+    }
+    hits
 }
 
 /// 从命中位置裁摘录（前 30 / 后 60 char），补 `…`；match_start 是 snippet 内的 char 索引。
@@ -184,6 +230,8 @@ pub fn search_library(root: &Path, query: &str) -> Result<LibrarySearch, String>
         });
     }
     let needle = lower_chars(query);
+    let prefix = search_prefix(&needle);
+    let ascii_needle = query.is_ascii().then(|| query.to_ascii_lowercase().into_bytes());
     let (files, walk_truncated) = collect_markdown_files(root);
 
     let mut out: Vec<LibrarySearchFile> = Vec::new();
@@ -195,14 +243,19 @@ pub fn search_library(root: &Path, query: &str) -> Result<LibrarySearch, String>
         'lines: for (line_idx, raw_line) in text.lines().enumerate() {
             // 行尾 \r 剥掉（CRLF 笔记不把它带进摘录）；tab → 空格在 snippet 内完成
             let line = raw_line.trim_end_matches('\r');
-            let tabbed = line.replace('\t', " ");
-            let chars: Vec<char> = tabbed.chars().collect();
             let quota = (SEARCH_MAX_PER_FILE - matches.len())
                 .min(SEARCH_MAX_TOTAL - total - matches.len());
             if quota == 0 {
                 break 'lines;
             }
-            for hit in find_all(&chars, &needle, quota) {
+            let hits = find_all(line, &needle, ascii_needle.as_deref(), &prefix, quota);
+            let Some(&last_hit) = hits.last() else { continue };
+            // 只读到最后一份摘录外的一字符（用于判断省略号）；密集长行不再整行展开。
+            let chars: Vec<char> = line.chars()
+                .take(last_hit + needle.len() + SNIPPET_AFTER_CHARS + 1)
+                .map(|ch| if ch == '\t' { ' ' } else { ch })
+                .collect();
+            for hit in hits {
                 matches.push(make_match(line_idx + 1, &chars, hit, needle.len()));
                 if matches.len() >= SEARCH_MAX_PER_FILE
                     || total + matches.len() >= SEARCH_MAX_TOTAL
@@ -371,4 +424,50 @@ pub fn find_backlinks(root: &Path, current: &Path) -> Result<Vec<BacklinkFile>, 
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod search_equivalence_tests {
+    use super::*;
+
+    #[test]
+    fn linear_scan_matches_the_previous_character_window_semantics() {
+        // Differential oracle covers overlap, tab normalization, astral offsets,
+        // multi-character lowercase, Kelvin sign, and repetitive prefixes.
+        let alphabet = ['a', 'A', 'b', 'B', ' ', '\t', '中', '𠀀', 'İ', 'i', '\u{307}', 'K', 'k', 'ß', 'ẞ'];
+        let mut seed = 17u64;
+        let mut lines = vec!["aaaaaaabaaaaab".to_string(), "aaaa".to_string(),
+            "\t中𠀀İi\u{307}Kkßẞ end".to_string()];
+        for _ in 0..80 {
+            let line: String = (0..160).map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                alphabet[(seed >> 32) as usize % alphabet.len()]
+            }).collect();
+            lines.push(line);
+        }
+        let mut queries = vec!["aaaab".to_string(), "aa".to_string(), "a b".to_string(),
+            "İ".to_string(), "i\u{307}".to_string(), "K".to_string(), "STRAẞE".to_string(),
+            "\t".to_string(), String::new()];
+        for line in &lines {
+            queries.push(line.chars().skip(20).take(4).collect());
+        }
+        for line in &lines {
+            let chars: Vec<char> = line.chars().map(|c| if c == '\t' { ' ' } else { c }).collect();
+            for query in &queries {
+                let needle = lower_chars(query);
+                let prefix = search_prefix(&needle);
+                let ascii = query.is_ascii().then(|| query.to_ascii_lowercase().into_bytes());
+                for limit in [0, 1, 3, 20] {
+                    let expected: Vec<usize> = if needle.is_empty() { vec![] } else {
+                        chars.windows(needle.len()).enumerate()
+                            .filter(|(_, window)| window.iter().zip(&needle)
+                                .all(|(ch, lower)| ch.to_lowercase().eq(lower.clone())))
+                            .map(|(index, _)| index).take(limit).collect()
+                    };
+                    assert_eq!(find_all(line, &needle, ascii.as_deref(), &prefix, limit), expected,
+                        "line={line:?}, query={query:?}, limit={limit}");
+                }
+            }
+        }
+    }
 }

@@ -1,5 +1,5 @@
 import { isSamePath } from "./path";
-import { getSettingsStore } from "./settings";
+import { getSettingsStore, invalidateSettingsCache, readSetting } from "./settings";
 
 const STORE_KEY = "recentLibraries";
 
@@ -43,6 +43,7 @@ async function persist(entries: RecentLibrary[]): Promise<void> {
     const store = await getSettingsStore();
     await store.set(STORE_KEY, entries);
     await store.save();
+    invalidateSettingsCache();
   } catch {
     // 持久化失败不影响正常使用
   }
@@ -51,8 +52,7 @@ async function persist(entries: RecentLibrary[]): Promise<void> {
 /** 读取最近库列表（新打开的在前）。读失败回空表——开始页的「最近库」分组直接不渲染。 */
 export async function loadRecentLibraries(): Promise<RecentLibrary[]> {
   try {
-    const store = await getSettingsStore();
-    const raw = await store.get<unknown>(STORE_KEY);
+    const raw = await readSetting<unknown>(STORE_KEY);
     return normalize(raw);
   } catch {
     return [];

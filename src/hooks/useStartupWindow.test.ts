@@ -37,7 +37,7 @@ function deferFonts(): () => void {
     resolve = r as () => void;
   });
   Object.defineProperty(document, "fonts", {
-    value: { ready },
+    value: { ready, load: vi.fn(() => ready.then(() => [])) },
     configurable: true,
   });
   return resolve;
@@ -77,7 +77,7 @@ test("ready document alone never shows the window — only the content-rendered 
   expect(onVisible).not.toHaveBeenCalled();
 });
 
-test("ready document callback shows after fonts ready and two frames; coalesced to one show", async () => {
+test("committed document shows after required fonts without waiting for hidden-window frames", async () => {
   const resolveFonts = deferFonts();
   const onVisible = vi.fn();
   const { result } = renderHook(() => useStartupWindow(readyDoc(note), false, onVisible));
@@ -92,12 +92,9 @@ test("ready document callback shows after fonts ready and two frames; coalesced 
   await act(async () => {
     resolveFonts();
   });
-  expect(windowShow).not.toHaveBeenCalled();
-
-  act(flushFrames);
-  await settle();
   expect(windowShow).toHaveBeenCalledTimes(1);
   expect(onVisible).toHaveBeenCalledTimes(1);
+  expect(frames).toHaveLength(0);
 });
 
 test("startupResolved=false does not gate a ready document's callback (slow mdlog regression)", async () => {

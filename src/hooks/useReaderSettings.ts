@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getSettingsStore } from "../lib/settings";
+import { getSettingsStore, invalidateSettingsCache, readSetting } from "../lib/settings";
 import {
   FONT_SLOT_VAR,
   fontSlotValue,
@@ -123,8 +123,7 @@ export function useReaderSettings(): [ReaderSettings, (patch: Partial<ReaderSett
     let cancelled = false;
     (async () => {
       try {
-        const store = await getSettingsStore();
-        const saved = await store.get<unknown>(STORE_KEY);
+        const saved = await readSetting<unknown>(STORE_KEY);
         if (cancelled || saved == null) return;
         setSettingsState(sanitize(saved));
       } catch (error) {
@@ -268,6 +267,7 @@ export function useReaderSettings(): [ReaderSettings, (patch: Partial<ReaderSett
         const store = await getSettingsStore();
         await store.set(STORE_KEY, settings);
         await store.save();
+        invalidateSettingsCache();
       } catch (error) {
         console.warn("readerSettings Store save failed:", error);
       }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getSettingsStore } from "../lib/settings";
+import { getSettingsStore, invalidateSettingsCache, readSetting } from "../lib/settings";
 
 const STORE_KEY = "outlineWidth";
 
@@ -29,8 +29,7 @@ export function useOutlineWidth(): [number, (width: number) => void] {
     let cancelled = false;
     (async () => {
       try {
-        const store = await getSettingsStore();
-        const saved = await store.get<unknown>(STORE_KEY);
+        const saved = await readSetting<unknown>(STORE_KEY);
         if (cancelled) return;
         if (typeof saved === "number" && Number.isFinite(saved)) {
           setWidthState(clampWidth(saved));
@@ -73,6 +72,7 @@ export function useOutlineWidth(): [number, (width: number) => void] {
           const store = await getSettingsStore();
           await store.set(STORE_KEY, clampWidth(next));
           await store.save();
+          invalidateSettingsCache();
         } catch (error) {
           console.warn("outlineWidth Store save failed:", error);
         }

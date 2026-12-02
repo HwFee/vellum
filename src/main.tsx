@@ -5,6 +5,8 @@ import { loadAppPreferences } from "./lib/appPreferences";
 import { parseThemePreference, resolveTheme, THEME_STORAGE_KEY } from "./lib/theme";
 import { checkForUpdates } from "./lib/updater";
 import { prefetchSystemFonts } from "./lib/fonts";
+import { loadMarkdownDocument } from "./lib/markdownModule";
+import { startStartupDocumentPreload } from "./lib/startupPreload";
 import "./styles/kami.css";
 
 const FONT_SPECS = [
@@ -25,6 +27,11 @@ async function waitForFonts(): Promise<void> {
 }
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+
+// Start the reader import and CLI document preload alongside startup before React mounts.
+// React.lazy uses the same import; a preload failure is handled again by the render path.
+void loadMarkdownDocument().catch(() => {});
+startStartupDocumentPreload();
 
 // 首帧主题：useTheme 把「外观」偏好镜像在 localStorage，此处赶在首帧渲染前按同一
 // 规则同步解出（CSP 禁内联脚本，index.html 放不了早期脚本，入口模块是最早的

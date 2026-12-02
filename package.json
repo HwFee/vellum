@@ -1,11 +1,12 @@
 {
   "name": "vellum",
-  "version": "1.13.2",
+  "version": "1.13.3",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:analyze": "tsc && vite build --mode analyze",
     "test": "vitest run",
     "test:watch": "vitest",
     "perf:scroll": "node scripts/cdp-perf-scroll.mjs",

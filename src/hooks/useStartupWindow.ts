@@ -28,23 +28,6 @@ function fontsReady(): Promise<unknown> {
   }
 }
 
-/// 等两帧绘制。不可见窗口（`visible:false` 起始态）在 WebView2/多数浏览器里 rAF 被
-/// 节流到极低频甚至不调度——裸等 rAF 会把亮窗拖进秒级。用 setTimeout 兜底：
-/// rAF 先到算绘制完成，超时也放行（亮窗比「等完两帧」重要）。
-function nextPaintFrames(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (!done) {
-        done = true;
-        resolve();
-      }
-    };
-    requestAnimationFrame(() => requestAnimationFrame(finish));
-    setTimeout(finish, 100);
-  });
-}
-
 export function useStartupWindow(
   state: DocumentState,
   startupResolved: boolean,
@@ -77,7 +60,9 @@ export function useStartupWindow(
       } catch {
         // never hide the window forever over a font-loading hiccup
       }
-      await nextPaintFrames();
+      // onRendered is a layout-commit callback: the complete body already exists.
+      // Hidden WebView2 windows cannot reliably paint, so waiting for rAF here adds
+      // a timeout without guaranteeing a frame. Reveal after the font gate instead.
       if (cancelledRef.current || shownRef.current) return;
       if (stateRef.current !== expected || pendingRef.current !== expected) {
         if (pendingRef.current === expected) pendingRef.current = null;

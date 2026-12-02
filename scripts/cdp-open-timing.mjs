@@ -6,7 +6,7 @@
 
 import { spawn } from "node:child_process";
 
-const target = process.argv[2] ?? String.raw`C:\Users\17445\Desktop\test\issue-body.md`;
+const target = process.argv[2] ?? String.raw`C:\Users\HwFee\Desktop\test\issue-body.md`;
 const exe = String.raw`src-tauri\target\release\vellum.exe`;
 const PORT = 9223;
 const LIST_URL = `http://127.0.0.1:${PORT}/json/list`;

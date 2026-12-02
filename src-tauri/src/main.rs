@@ -26,6 +26,40 @@ fn first_openable_arg() -> Option<String> {
     first_openable_from_args(&args)
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+enum StartupDocumentOutcome {
+    Loaded { document: LoadedDocument },
+    Error { path: String, message: String },
+}
+
+struct StartupPreloadTask {
+    path: String,
+    handle: std::thread::JoinHandle<Result<(LoadedDocument, Option<LibraryRef>), String>>,
+}
+
+#[derive(Default)]
+struct StartupPreload {
+    task: Mutex<Option<StartupPreloadTask>>,
+}
+
+impl StartupPreload {
+    fn from_path(path: String) -> Self {
+        let preload_path = path.clone();
+        let handle = std::thread::spawn(move || resolve_open_target(&preload_path));
+        Self {
+            task: Mutex::new(Some(StartupPreloadTask { path, handle })),
+        }
+    }
+
+    fn take(&self) -> Option<StartupPreloadTask> {
+        self.task
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+    }
+}
+
 #[derive(Debug, Default)]
 struct PendingOpenPaths {
     paths: Mutex<VecDeque<String>>,
@@ -36,6 +70,12 @@ impl PendingOpenPaths {
         match self.paths.lock() {
             Ok(mut paths) => paths.push_back(path),
             Err(error) => eprintln!("pending open paths lock poisoned: {error}"),
+        }
+    }
+
+    fn remove_matching(&self, target: &str) {
+        if let Ok(mut paths) = self.paths.lock() {
+            paths.retain(|p| p != target);
         }
     }
 }
@@ -166,6 +206,88 @@ fn resolve_open_target_inner(
     Ok((doc, library, None))
 }
 
+fn bind_loaded_document(
+    state: &AppState,
+    widget_state: &WidgetState,
+    app_handle: &tauri::AppHandle,
+    doc: &LoadedDocument,
+    library: Option<LibraryRef>,
+) {
+    let canonical = PathBuf::from(&doc.path);
+
+    // W1: 将「判定 -> 清空注册表 -> 重建 watcher -> 写 current」收拢进同一临界区。
+    // 统一锁序：current -> watcher -> widget_state.0 -> preview_allow，彻底消除 TOCTOU 竞态。
+    // S2: AppState 与 WidgetRegistry 为纯内存状态，中毒时通过 into_inner() 安全自愈，避免文档切换永久不可逆失败。
+    let mut current_lock = state.current.lock().unwrap_or_else(|p| p.into_inner());
+    let mut watcher_lock = state.watcher.lock().unwrap_or_else(|p| p.into_inner());
+
+    let has_watcher = watcher_lock.is_some();
+    let path_changed = should_clear_registry(current_lock.as_ref(), &canonical, library.as_ref());
+    let rebuild_watcher = needs_watcher_rebuild(
+        current_lock.as_ref(),
+        &canonical,
+        library.as_ref(),
+        has_watcher,
+    );
+
+    if path_changed {
+        let mut registry = widget_state.0.lock().unwrap_or_else(|p| p.into_inner());
+        apply_rebind(&mut registry, &mut current_lock, &canonical, library, path_changed);
+    }
+
+    // 预览白名单随每次载入整批换成「打开时已解析命中」的集合：换文档不带旧集，
+    // 同路径热重载增删的链接也换代；resolve_wikilinks 仍会随后覆写（兼容旧前端），
+    // 但打开即预览不等第二趟 IPC。
+    *state.preview_allow.lock().unwrap_or_else(|p| p.into_inner()) = doc
+        .wikilinks
+        .values()
+        .filter_map(|resolved| resolved.as_ref().map(PathBuf::from))
+        .collect();
+
+    if rebuild_watcher {
+        *watcher_lock = None;
+        // 空库合成文档的 path 为空串（哨兵，不指向磁盘文件）：跳过 watcher 装配，
+        // 免得每次切换都走一趟必然失败的 watch_file
+        if !canonical.as_os_str().is_empty() {
+            match watcher::watch_file(app_handle.clone(), canonical) {
+                Ok(w) => *watcher_lock = Some(w),
+                Err(e) => eprintln!("file watcher disabled: {e}"),
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn take_startup_document(
+    preload: tauri::State<'_, StartupPreload>,
+    pending: tauri::State<'_, PendingOpenPaths>,
+    state: tauri::State<'_, AppState>,
+    widget_state: tauri::State<'_, WidgetState>,
+    app_handle: tauri::AppHandle,
+) -> Result<Option<StartupDocumentOutcome>, String> {
+    let Some(task) = preload.take() else {
+        return Ok(None);
+    };
+    pending.remove_matching(&task.path);
+    let joined = tauri::async_runtime::spawn_blocking(move || task.handle.join())
+        .await
+        .map_err(|error| format!("take_startup_document join failed: {error}"))?;
+    let outcome = match joined {
+        Ok(res) => res,
+        Err(_) => Err("startup preload thread panicked".to_string()),
+    };
+    match outcome {
+        Ok((doc, library)) => {
+            bind_loaded_document(&state, &widget_state, &app_handle, &doc, library);
+            Ok(Some(StartupDocumentOutcome::Loaded { document: doc }))
+        }
+        Err(message) => Ok(Some(StartupDocumentOutcome::Error {
+            path: task.path,
+            message,
+        })),
+    }
+}
+
 #[tauri::command]
 async fn load_document(
     path: String,
@@ -178,51 +300,7 @@ async fn load_document(
     let (doc, library) = tauri::async_runtime::spawn_blocking(move || resolve_open_target(&path))
         .await
         .map_err(|error| format!("load_document join failed: {error}"))??;
-    let canonical = PathBuf::from(&doc.path);
-
-    // W1: 将「判定 -> 清空注册表 -> 重建 watcher -> 写 current」收拢进同一临界区。
-    // 统一锁序：current -> watcher -> widget_state.0 -> preview_allow，彻底消除 TOCTOU 竞态。
-    // S2: AppState 与 WidgetRegistry 为纯内存状态，中毒时通过 into_inner() 安全自愈，避免文档切换永久不可逆失败。
-    {
-        let mut current_lock = state.current.lock().unwrap_or_else(|p| p.into_inner());
-        let mut watcher_lock = state.watcher.lock().unwrap_or_else(|p| p.into_inner());
-
-        let has_watcher = watcher_lock.is_some();
-        let path_changed = should_clear_registry(current_lock.as_ref(), &canonical, library.as_ref());
-        let rebuild_watcher = needs_watcher_rebuild(
-            current_lock.as_ref(),
-            &canonical,
-            library.as_ref(),
-            has_watcher,
-        );
-
-        if path_changed {
-            let mut registry = widget_state.0.lock().unwrap_or_else(|p| p.into_inner());
-            apply_rebind(&mut registry, &mut current_lock, &canonical, library, path_changed);
-        }
-
-        // 预览白名单随每次载入整批换成「打开时已解析命中」的集合：换文档不带旧集，
-        // 同路径热重载增删的链接也换代；resolve_wikilinks 仍会随后覆写（兼容旧前端），
-        // 但打开即预览不等第二趟 IPC。
-        *state.preview_allow.lock().unwrap_or_else(|p| p.into_inner()) = doc
-            .wikilinks
-            .values()
-            .filter_map(|resolved| resolved.as_ref().map(PathBuf::from))
-            .collect();
-
-        if rebuild_watcher {
-            *watcher_lock = None;
-            // 空库合成文档的 path 为空串（哨兵，不指向磁盘文件）：跳过 watcher 装配，
-            // 免得每次切换都走一趟必然失败的 watch_file
-            if !canonical.as_os_str().is_empty() {
-                match watcher::watch_file(app_handle.clone(), canonical.clone()) {
-                    Ok(w) => *watcher_lock = Some(w),
-                    Err(e) => eprintln!("file watcher disabled: {e}"),
-                }
-            }
-        }
-    }
-
+    bind_loaded_document(&state, &widget_state, &app_handle, &doc, library);
     Ok(doc)
 }
 
@@ -293,16 +371,26 @@ async fn resolve_asset(
     state: tauri::State<'_, AppState>,
     asset_src: String,
 ) -> Result<String, String> {
-    let anchor_dir = {
+    let (anchor_dir, library_root) = {
         // S2: AppState 仅保存当前文档路径；中毒时安全读取 inner 引用，防止资产解析永久失败。
         let current = state.current.lock().unwrap_or_else(|p| p.into_inner());
-        current
+        let opened = current
             .as_ref()
-            .and_then(|opened| opened.doc.parent().map(|parent| parent.to_path_buf()))
-            .ok_or_else(|| "No document is loaded".to_string())?
+            .ok_or_else(|| "No document is loaded".to_string())?;
+        let anchor_dir = opened
+            .doc
+            .parent()
+            .map(|parent| parent.to_path_buf())
+            .ok_or_else(|| "No document is loaded".to_string())?;
+        let library_root = opened.library.as_ref().map(|lib| lib.root.clone());
+        (anchor_dir, library_root)
     };
     tauri::async_runtime::spawn_blocking(move || {
-        document::resolve_asset_to_data_url(&anchor_dir, &asset_src)
+        document::resolve_asset_to_data_url_with_root(
+            &anchor_dir,
+            library_root.as_deref(),
+            &asset_src,
+        )
     })
     .await
     .map_err(|error| format!("resolve_asset failed: {error}"))?
@@ -1168,17 +1256,46 @@ mod tests {
         let library = library.unwrap();
         assert_eq!(library.root, dir.0);
     }
+
+    #[test]
+    fn startup_preload_resolves_valid_file_and_consumes_once() {
+        let dir = OpenDir::new("vellum_startup_preload_ok");
+        let note = dir.write("hello.md", "# Hello\n\nBody.");
+
+        let preload = super::StartupPreload::from_path(note.to_string_lossy().to_string());
+        let task = preload.take().expect("first take returns task");
+        assert!(preload.take().is_none(), "second take must return None");
+
+        let (doc, _library) = task.handle.join().unwrap().unwrap();
+        assert_eq!(doc.file_name, "hello.md");
+        assert_eq!(doc.markdown, "# Hello\n\nBody.");
+    }
+
+    #[test]
+    fn startup_preload_captures_missing_file_error() {
+        let dir = OpenDir::new("vellum_startup_preload_err");
+        let missing = dir.0.join("missing.md");
+
+        let preload = super::StartupPreload::from_path(missing.to_string_lossy().to_string());
+        let task = preload.take().unwrap();
+        let err = task.handle.join().unwrap().unwrap_err();
+        assert!(err.contains("Cannot open path"));
+    }
 }
 
 fn main() {
     // 多实例（2026-09-12）：不再设单实例锁。每次启动都是独立进程/窗口，
     // 各自从命令行参数加载自己的文档；settings Store 跨进程共享、后写覆盖
     // （阅读位置按文件路径键控，不同文件的实例互不干扰）。
-    vellum_lib::association::register_markdown_association();
     let pending_open_paths = PendingOpenPaths::default();
-    if let Some(path) = first_openable_arg() {
-        pending_open_paths.push(path);
-    }
+    let startup_preload = match first_openable_arg() {
+        Some(path) => {
+            pending_open_paths.push(path.clone());
+            StartupPreload::from_path(path)
+        }
+        None => StartupPreload::default(),
+    };
+    vellum_lib::association::register_markdown_association();
 
     tauri::Builder::default()
         .register_uri_scheme_protocol("vellum-widget", |ctx, request| {
@@ -1195,9 +1312,11 @@ fn main() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pending_open_paths)
+        .manage(startup_preload)
         .manage(AppState::default())
         .manage(WidgetState::default())
         .invoke_handler(tauri::generate_handler![
+            take_startup_document,
             load_document,
             resolve_asset,
             resolve_wikilinks,
@@ -1217,8 +1336,8 @@ fn main() {
         ])
         .setup(|_app| {
             // visible: false——窗口初始隐藏，由前端 useStartupWindow 在首个可绘制内容
-            // 提交后（正文 onRendered / 空态落定 / 错误页提交，再叠字体就绪与两帧绘制）
-            // 调 show()；不设兜底定时器——盲亮只会把白窗当首帧。
+            // 提交且字体就绪后调 show()（正文 onRendered / 空态落定 / 错误页提交），
+            // 不等隐藏窗口的绘制回调；不盲亮尚无正文的白窗。
             Ok(())
         })
         // 窗口级拖放：文件夹路径不进前端 onDragDropEvent 那套「只认 .md」的管线——

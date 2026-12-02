@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getSettingsStore } from "../lib/settings";
+import { getSettingsStore, invalidateSettingsCache } from "../lib/settings";
 
 const STORE_KEY = "outlineOpen";
 
@@ -27,6 +27,7 @@ export function useOutlineOpen(initialOpen: boolean = false): [boolean, () => vo
         const store = await getSettingsStore();
         await store.set(STORE_KEY, isOpen);
         await store.save();
+        invalidateSettingsCache();
       } catch (storeError) {
         logStoreFailure("save", storeError);
         try {

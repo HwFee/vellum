@@ -20,12 +20,12 @@ function katexWoff2Only(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     katexWoff2Only(),
-    // 生成 bundle 分析报告 dist/stats.html，仅供分析使用
-    visualizer({
+    // 分析报告只供开发使用，避免把报告嵌入 Tauri 发布包。
+    mode === "analyze" && visualizer({
       filename: "dist/stats.html",
       gzipSize: true,
       brotliSize: true,
@@ -45,25 +45,27 @@ export default defineConfig({
     // WebView2 是 Chromium 内核，原生支持动态 import，无需 modulepreload polyfill
     modulePreload: { polyfill: false },
     rollupOptions: {
+      preserveEntrySignatures: false,
       output: {
-        manualChunks(id) {
-          // 将 react-syntax-highlighter 及其所有语言文件合并为一个 chunk
-          if (id.includes("node_modules/react-syntax-highlighter")) {
-            return "syntax-highlighter";
-          }
-          // katex 体积大（~277KB min）且只有 MarkdownDocument 用到，单独拆 chunk
-          // 与懒加载的 MarkdownDocument 并行下载，也利于长期缓存
-          if (id.includes("node_modules/katex/")) {
-            return "katex";
-          }
-          // 将 React 核心单独拆出，利于浏览器缓存
-          if (
-            id.includes("node_modules/react/") ||
-            id.includes("node_modules/react-dom/") ||
-            id.includes("node_modules/scheduler/")
-          ) {
-            return "vendor-react";
-          }
+        strictExecutionOrder: true,
+        codeSplitting: {
+          groups: [
+            // 优先认领 React：否则高亮 chunk 递归认领 react 依赖，
+            // 入口反过来静态依赖高亮，按需加载失效。
+            {
+              name: "vendor-react",
+              test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            // 不把 micromark 共用的字符解码器拉进高亮块，否则入口仍会预载整块。
+            {
+              name: "syntax-highlighter",
+              test: /node_modules[\\/]react-syntax-highlighter[\\/]/,
+              priority: 20,
+              includeDependenciesRecursively: false,
+            },
+            { name: "katex", test: /node_modules[\\/]katex[\\/]/, priority: 20 },
+          ],
         },
       },
     },
@@ -75,4 +77,4 @@ export default defineConfig({
     // pi/ 下是 pi 扩展与技能（node:test 用例、另一套 tsconfig），不属于前端测试面
     exclude: [...defaultExclude, "dist/**", "pi/**"],
   },
-});
+}));

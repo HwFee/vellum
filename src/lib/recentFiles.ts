@@ -1,5 +1,5 @@
 import { isSamePath } from "./path";
-import { getSettingsStore } from "./settings";
+import { getSettingsStore, invalidateSettingsCache, readSetting } from "./settings";
 
 const STORE_KEY = "recentFiles";
 
@@ -31,6 +31,7 @@ async function persist(paths: string[]): Promise<void> {
     const store = await getSettingsStore();
     await store.set(STORE_KEY, paths);
     await store.save();
+    invalidateSettingsCache();
   } catch {
     // 持久化失败不影响正常使用
   }
@@ -48,15 +49,16 @@ async function persist(paths: string[]): Promise<void> {
  */
 export async function loadRecentFiles(): Promise<string[]> {
   try {
-    const store = await getSettingsStore();
-    const raw = await store.get<unknown>(STORE_KEY);
+    const raw = await readSetting<unknown>(STORE_KEY);
     if (raw !== undefined && raw !== null) return normalize(raw);
 
-    const seeded = normalize([await store.get<unknown>(LEGACY_KEY)]);
+    const seeded = normalize([await readSetting<unknown>(LEGACY_KEY)]);
     if (seeded.length === 0) return [];
     try {
+      const store = await getSettingsStore();
       await store.delete(LEGACY_KEY);
       await store.save();
+      invalidateSettingsCache();
     } catch {
       // 删不掉不影响本次读取：种子已经算好，且 recentFiles 一旦落盘（哪怕落的是 []）
       // 迁移分支就不会再进——上面的 absent/empty 之分已经堵住了复活

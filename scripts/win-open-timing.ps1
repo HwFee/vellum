@@ -1,7 +1,7 @@
 # 真机冷启动计时：从 Start-Process 发起 ShellExecute 那一刻起，到 vellum 主窗口出现为止。
 # 打点：ShellExecute 返回 → vellum.exe 进程 → MainWindowHandle 出现 → IsWindowVisible → 标题带文件名。
 # 用法：powershell -File scripts/win-open-timing.ps1 "C:\path\to\file.md"
-param([string]$File = "C:\Users\17445\Desktop\test\issue-body.md")
+param([string]$File = "C:\Users\HwFee\Desktop\test\issue-body.md")
 
 Add-Type @"
 using System;

@@ -8,6 +8,7 @@ import { extractWikilinkTargets } from "../lib/wikilink";
 import { isContainerNearBottom } from "../lib/scrollStick";
 import { captureViewportAnchor } from "../lib/viewportAnchor";
 import type { MdlogState } from "../lib/mdlogState";
+import type { StartupDocumentOutcome } from "../lib/startupPreload";
 import type { DocumentState, LoadedDocument } from "../types";
 import { EMPTY_WIKILINKS, type AppRuntime, type LoadOptions } from "./useAppRuntime";
 
@@ -47,6 +48,7 @@ export type DocumentLoader = {
   reloadTick: number;
   showReloadNote: boolean;
   loadPath: (path: string, options?: LoadOptions) => Promise<void>;
+  applyPreloadedDocument: (outcome: StartupDocumentOutcome) => void;
   /// 「打开文件夹…」：目录对话框在 Rust 侧弹（open_library 命令），前端不传路径——
   /// 只把选中的目录交给 loadPath（与拖入文件夹、argv 传目录同一条管线）
   handleOpenLibrary: () => Promise<void>;
@@ -330,6 +332,67 @@ export function useDocumentLoader(rt: AppRuntime, deps: DocumentLoaderDeps): Doc
     [editorRef, currentPathRef, reloadCurrent, headingsRef, scrollHeadingIntoView, currentScrollRecord, closeSettings, resetMdlogForSwitch, restoreCancelRef, reloadDeferTimerRef, shouldStickToBottomRef, hasStuckToBottomRef, pendingAnchorRef, loadRequestRef, pendingFragmentRef, pendingRestoreRef, navInFlightRef, documentGenerationRef, resolveWikilinks, pushNavEntry, resetForwardStack, addRecentTop, addRecentLibraryTop, removeRecentTop, removeRecentLibraryTop, applyLoadedMdlogState, setMdlogState]
   );
 
+  const applyPreloadedDocument = useCallback(
+    (outcome: StartupDocumentOutcome) => {
+      const requestId = ++loadRequestRef.current;
+      pendingFragmentRef.current = null;
+      pendingRestoreRef.current = null;
+      if (outcome.status === "error") {
+        navInFlightRef.current = false;
+        setState({ status: "error", message: outcome.message, path: outcome.path });
+        removeRecentTop(outcome.path);
+        removeRecentLibraryTop(outcome.path);
+        return;
+      }
+
+      const document = outcome.document;
+      currentPathRef.current = document.path;
+      documentGenerationRef.current += 1;
+      const wikilinks: ReadonlyMap<string, string | null> =
+        document.wikilinks !== undefined
+          ? new Map(Object.entries(document.wikilinks))
+          : EMPTY_WIKILINKS;
+      setState({ status: "ready", document, wikilinks });
+      navInFlightRef.current = false;
+
+      if (document.path !== "") {
+        addRecentTop(document.path);
+      }
+      if (document.library) {
+        const rootName =
+          document.library.root.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ??
+          document.library.root;
+        addRecentLibraryTop({ path: document.library.root, name: rootName });
+      }
+
+      void Promise.resolve(invoke<MdlogState | null>("read_mdlog_state"))
+        .then((liveState) => {
+          if (loadRequestRef.current === requestId) {
+            applyLoadedMdlogState(liveState, document.path);
+          }
+        })
+        .catch(() => {
+          if (loadRequestRef.current === requestId) {
+            setMdlogState(null);
+          }
+        });
+    },
+    [
+      loadRequestRef,
+      pendingFragmentRef,
+      pendingRestoreRef,
+      navInFlightRef,
+      removeRecentTop,
+      removeRecentLibraryTop,
+      currentPathRef,
+      documentGenerationRef,
+      addRecentTop,
+      addRecentLibraryTop,
+      applyLoadedMdlogState,
+      setMdlogState,
+    ]
+  );
+
   const handleOpen = useCallback(async () => {
     try {
       const selected = await open({
@@ -453,6 +516,7 @@ export function useDocumentLoader(rt: AppRuntime, deps: DocumentLoaderDeps): Doc
     reloadTick,
     showReloadNote,
     loadPath,
+    applyPreloadedDocument,
     handleOpenLibrary,
     reloadCurrent,
     handleOpen,
