@@ -25,7 +25,7 @@ import { useMdlog } from "./hooks/useMdlog";
 import { useNavHistory } from "./hooks/useNavHistory";
 import { useOutline } from "./hooks/useOutline";
 import { useOutlineOpen } from "./hooks/useOutlineOpen";
-import { OUTLINE_WIDTH_DEFAULT, useOutlineWidth } from "./hooks/useOutlineWidth";
+import { useOutlineWidth } from "./hooks/useOutlineWidth";
 import { usePinnedLayoutActions } from "./hooks/usePinnedLayoutActions";
 import { usePlatformBindings } from "./hooks/usePlatformBindings";
 import { useReaderSettings } from "./hooks/useReaderSettings";
@@ -140,6 +140,7 @@ export default function App({ onStartupVisible }: { onStartupVisible?: () => voi
     handleReaderSettingsChange,
     stepReaderFontSize,
     handleSidebarResizeStart,
+    resetOutlineWidthPinned,
     isSidebarResizing,
     isFocusPeek,
     focusHint,
@@ -469,7 +470,7 @@ export default function App({ onStartupVisible }: { onStartupVisible?: () => voi
             aria-label="调节侧边栏宽度"
             title="拖动调节宽度 · 双击复位"
             onPointerDown={handleSidebarResizeStart}
-            onDoubleClick={() => setOutlineWidth(OUTLINE_WIDTH_DEFAULT)}
+            onDoubleClick={resetOutlineWidthPinned}
           />
         )}
         <div

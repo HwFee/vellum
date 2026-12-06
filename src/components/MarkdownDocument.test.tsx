@@ -1768,4 +1768,50 @@ describe("MarkdownDocument · 外部供给块单元", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll("[data-vellum-unit]").length).toBe(2);
   });
+
+  it("联合管线顺序：frontmatter + callout + wikilink + KaTeX + 搜索高亮 + 编辑块偏移互不破坏", () => {
+    const markdown = [
+      "---",
+      "title: 联合验证",
+      "tags: [math, note]",
+      "---",
+      "",
+      "> [!tip] 提示标题",
+      "> 正文关键词与公式 $x + y$",
+      "",
+      "普通段落包含 [[TargetNote]] 与关键词。",
+      "",
+    ].join("\n");
+    const wikilinks = new Map<string, string | null>([["TargetNote", "C:/vault/TargetNote.md"]]);
+    const { container } = render(
+      <MarkdownDocument
+        markdown={markdown}
+        editable
+        searchQuery="关键词"
+        wikilinks={wikilinks}
+      />
+    );
+
+    const propsCard = container.querySelector(".md-props");
+    expect(propsCard).toBeInTheDocument();
+    expect(propsCard).toHaveAttribute("data-vellum-locked", "frontmatter");
+
+    const callout = container.querySelector("blockquote.callout.callout--tip");
+    expect(callout).toBeInTheDocument();
+    expect(callout?.querySelector(".callout__title")).toHaveTextContent("提示标题");
+
+    const link = container.querySelector('a.wikilink[data-wikilink="TargetNote"]');
+    expect(link).toBeInTheDocument();
+
+    expect(container.querySelector(".katex")).toBeInTheDocument();
+    const highlights = Array.from(container.querySelectorAll("mark.search-match"));
+    expect(highlights).toHaveLength(2);
+    expect(container.querySelector(".katex mark.search-match")).toBeNull();
+
+    // 编辑单元保持完整绝对偏移：最后一行普通段落可直接定位
+    const units = buildEditUnits(markdown);
+    const lastUnit = units[units.length - 1];
+    expect(markdown.slice(lastUnit.start, lastUnit.end)).toContain("[[TargetNote]]");
+    expect(container.querySelector(`[data-vellum-unit="${lastUnit.index}"]`)).toBeInTheDocument();
+  });
 });

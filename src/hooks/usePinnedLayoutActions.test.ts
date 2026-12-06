@@ -117,6 +117,22 @@ describe("专注模式进出（C2 留一线）", () => {
     document.body.removeChild(input);
     unmount();
   });
+
+  it("双击复位侧栏宽度时先钉视口再重置宽度", () => {
+    const order: string[] = [];
+    const { result } = renderHook(() =>
+      usePinnedLayoutActions(
+        makeDeps({
+          outlineWidth: 300,
+          beginWidthTransition: () => order.push("pin"),
+          setOutlineWidth: (w) => order.push(`width:${w}`),
+        })
+      )
+    );
+
+    act(() => result.current.resetOutlineWidthPinned());
+    expect(order).toEqual(["pin", "width:240"]);
+  });
 });
 
 function fireKeyDown(target: Window | Element) {

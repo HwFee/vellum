@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { loadAppPreferences } from "../lib/appPreferences";
+import { OUTLINE_WIDTH_DEFAULT } from "./useOutlineWidth";
 import { stepFontSize, type ReaderSettings } from "./useReaderSettings";
 
 export type PinnedLayoutActions = {
@@ -13,6 +14,8 @@ export type PinnedLayoutActions = {
   stepReaderFontSize: (direction: 1 | -1 | 0) => void;
   /// 侧栏右缘拖宽手柄的 pointerdown（JSX 直接用）
   handleSidebarResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void;
+  /// 侧栏右缘拖宽手柄双击复位（同样必须先钉视口）
+  resetOutlineWidthPinned: () => void;
   isSidebarResizing: boolean;
   /// 专注模式（C2「留一线」，F11 进出）：顶栏隐去 + 侧栏收回 + 窗口全屏
   isFocusMode: boolean;
@@ -166,6 +169,11 @@ export function usePinnedLayoutActions(deps: PinnedLayoutDeps): PinnedLayoutActi
     document.addEventListener("pointerup", onUp);
   };
 
+  const resetOutlineWidthPinned = useCallback(() => {
+    beginWidthTransition();
+    setOutlineWidth(OUTLINE_WIDTH_DEFAULT);
+  }, [beginWidthTransition, setOutlineWidth]);
+
   // ===== 专注模式（C2「留一线」，F11 进出） =====
   // 专注也是宽度与版心事件（顶栏隐去、侧栏收回、正文居中），入口全部走
   // beginWidthTransition 钉视口；侧栏收放走真 setter（不是 CSS 层障眼），
@@ -257,6 +265,7 @@ export function usePinnedLayoutActions(deps: PinnedLayoutDeps): PinnedLayoutActi
     handleReaderSettingsChange,
     stepReaderFontSize,
     handleSidebarResizeStart,
+    resetOutlineWidthPinned,
     isSidebarResizing,
     isFocusMode,
     isFocusPeek,

@@ -10,10 +10,12 @@ const iconStagger = (n: number) => ({ "--i": n }) as CSSProperties;
 /// DOM 事件与 OS 拖拽都吃，双击会「最大化即还原」），所以该属性只在非 Windows 挂载——
 /// WebKitGTK 不解析 app-region，Linux 只能靠这条脚本。UA 判定只在自家两个 webview 里跑：
 /// WebView2 恒含 "Windows NT"。
+export function shouldBindTauriDragRegion(userAgent: string): true | undefined {
+  return /Windows/.test(userAgent) ? undefined : true;
+}
+
 const DRAG_REGION_ATTR =
-  typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent)
-    ? undefined
-    : true;
+  typeof navigator !== "undefined" ? shouldBindTauriDragRegion(navigator.userAgent) : true;
 
 function MinimizeIcon() {
   return (

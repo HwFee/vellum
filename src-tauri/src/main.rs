@@ -844,6 +844,48 @@ mod tests {
         assert_eq!(csp, expected_csp);
     }
 
+    #[test]
+    fn tauri_capabilities_declares_required_permissions() {
+        let cap_path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json");
+        let content = std::fs::read_to_string(&cap_path).expect("read capabilities/default.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&content).expect("parse capabilities/default.json");
+        let perms = parsed["permissions"]
+            .as_array()
+            .expect("permissions must be an array")
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<std::collections::HashSet<_>>();
+
+        for required in [
+            "core:window:allow-destroy",
+            "core:window:allow-set-title",
+            "core:window:allow-start-dragging",
+            "core:window:allow-internal-toggle-maximize",
+            "dialog:allow-save",
+            "updater:default",
+            "store:default",
+            "opener:default",
+        ] {
+            assert!(perms.contains(required), "missing capability permission: {required}");
+        }
+    }
+
+    #[test]
+    fn cargo_toml_enables_custom_protocol_feature() {
+        let cargo_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let content = std::fs::read_to_string(&cargo_path).expect("read Cargo.toml");
+        let tauri_line = content
+            .lines()
+            .find(|line| line.trim_start().starts_with("tauri ="))
+            .expect("tauri dependency line in Cargo.toml");
+        assert!(
+            tauri_line.contains("\"custom-protocol\""),
+            "tauri dependency must enable custom-protocol feature"
+        );
+    }
+
     /// 自动更新（task 10）：三处配置缺一，`check()` 就整条走不通——endpoints 为空时
     /// `UpdaterBuilder::build()` 直接返回 `EmptyEndpoints`，`createUpdaterArtifacts` 缺失则
     /// 打包不产出 `.sig`，签名校验永远失败。pubkey 由 `tauri signer generate` 产出后替换占位。

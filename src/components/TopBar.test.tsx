@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { TopBar } from "./TopBar";
+import { TopBar, shouldBindTauriDragRegion } from "./TopBar";
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
@@ -201,5 +201,17 @@ describe("TopBar", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "前进" }));
     expect(handleForward).toHaveBeenCalledTimes(1);
+  });
+
+  it("只在非 Windows 平台挂载 data-tauri-drag-region（防止与 WebView2 原生 app-region 双重触发）", () => {
+    expect(
+      shouldBindTauriDragRegion("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+    ).toBeUndefined();
+    expect(
+      shouldBindTauriDragRegion("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15")
+    ).toBe(true);
+    expect(
+      shouldBindTauriDragRegion("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+    ).toBe(true);
   });
 });

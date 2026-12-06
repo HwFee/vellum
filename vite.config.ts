@@ -74,7 +74,7 @@ export default defineConfig(({ mode }) => ({
     environment: "jsdom",
     globals: true,
     setupFiles: "./src/test/setup.ts",
-    // pi/ 下是 pi 扩展与技能（node:test 用例、另一套 tsconfig），不属于前端测试面
-    exclude: [...defaultExclude, "dist/**", "pi/**"],
+    // outputs/ 存放本地临时脚本与产物，不属于前端测试面
+    exclude: [...defaultExclude, "dist/**", "outputs/**"],
   },
 }));
