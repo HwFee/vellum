@@ -85,7 +85,7 @@ npm run build:analyze # 额外生成 dist/stats.html 分块分析报告
 npm run tauri build  # 打包桌面安装包
 ```
 
-仓库目录结构、架构不变量与调试探针说明见 [AGENTS.md](./AGENTS.md) 及 `docs/agents/`。
+仓库目录结构、架构不变量与调试探针说明见 [AGENTS.md](./AGENTS.md) 及 [`docs/agents/`](./docs/agents/)。
 
 ## 技术栈与致谢
 

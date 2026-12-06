@@ -643,7 +643,7 @@ fn export_pdf_blocking(window: &tauri::WebviewWindow, path: &str) -> Result<(), 
 /// 「Print to File」虚拟打印机 + output-uri 指向目标文件、format=pdf，`print()` 静默
 /// 无对话框。页设置对齐 Windows CDP 参数（A4、边距 20mm/22mm，与前端 @page 常量同值）。
 /// 已知差异：WebKitGTK 不渲染 CSS @page 边盒——页码 / 页脚行在 Linux 导出的 PDF 里
-/// 缺席（正文与底色一致）；详见 docs/agents/tooling.md「Linux」节。
+/// 缺席（正文与底色一致）。
 /// with_webview 闭包派发到 GTK 主线程；finished/failed 信号经 mpsc 送回本线程，
 /// 与 Windows 路径同一形状（spawn_blocking 等回执，主事件循环保持转动）。
 #[cfg(target_os = "linux")]

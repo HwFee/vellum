@@ -12,7 +12,7 @@
  *   段落下半段的克隆同理 marginTop 归零。
  *
  * 这些函数 DOM 耦合（Range / getClientRects），jsdom 里量不到真实行盒——
- * 行为验证走真机（docs/agents/rendering.md 的导出节），单元测试只守纯几何部分。
+ * 行为验证走真机（CDP Page.printToPDF 逐像素比对），单元测试只守纯几何部分。
  */
 
 /// 同一行的判定容差（px）：inline 片段的 rect 顶边有亚像素抖动
