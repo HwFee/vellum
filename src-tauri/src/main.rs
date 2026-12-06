@@ -548,7 +548,7 @@ async fn read_note_preview(
 /// 边距 20mm/22mm、宣纸底色、首页留白、第 2 页起页眉页码 + 页脚「题名 · 素笺」。
 /// 页眉页脚不是 Chromium 的 headerTemplate，而是 CSS @page 边盒——前端在导出视图挂载时
 /// 注入规则（ExportPdfView / buildExportPageStyle），Chromium printToPDF 在
-/// preferCSSPageSize 下会渲染边盒内容（Playwright 实机验证见 docs/design/shots/margin-box-test.pdf）。
+/// preferCSSPageSize 下会渲染边盒内容。
 ///
 /// 实现：对主窗口的 WebView2 直接调 CDP Page.printToPDF——同一页面上演，不另起隐藏
 /// webview。打印底稿藏在导出视图里（屏幕态 display:none，@media print 下独占纸面），

@@ -40,7 +40,7 @@ dark-colors:
   hairline: "#3d3b35"
 typography:
   font-slots:
-    cjk-default: "TsangerJinKai02"
+    cjk-default: "TsangerJinKai02, TsangerJinKai02 Ext"
     cjk-tail: "Source Han Serif SC, Noto Serif CJK SC, Songti SC, STSong, Charter, Georgia, Palatino"
     latin-default: "var(--font-cjk)"
     mono-default: "JetBrains Mono"
@@ -195,7 +195,7 @@ components:
 
 ## Typography
 
-随包内嵌 subset 化的**仓耳今楷（TsangerJinKai02 W04/W05）**与 **JetBrains Mono**（覆盖 GB2312 简体、Big5 繁体、拉丁扩展、数学与框线符号约 1.79 万字），并通过**中文 / 西文 / 代码三槽字体体系**支持本机字体定制：
+随包内嵌按核心集/扩展集无损拆分的**仓耳今楷（TsangerJinKai02 W04/W05 + Ext）**与 **JetBrains Mono**（共 5 份 woff2、约 9.7MB，核心集覆盖 ASCII/拉丁、标点与 GB2312 一级汉字，扩展集 `font-display: swap` 覆盖生僻与繁体增补字形），并通过**中文 / 西文 / 代码三槽字体体系**支持本机字体定制：
 
 - **三槽合成（`--serif` 与 `--mono`）**：
   - **中文槽（`--font-cjk`）**：默认仓耳今楷，兜底尾巴 `--font-cjk-tail` 回退至思源宋体 / Noto Serif CJK / 宋体。

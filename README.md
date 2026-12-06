@@ -8,14 +8,13 @@ _A warm, parchment-toned Markdown reader for Windows and Linux._
 
 [下载安装](https://github.com/HwFee/vellum/releases) ·
 [设计语言](./DESIGN.md) ·
-[更新日志](./CHANGELOG.md) ·
-[让 Agent 写带图与演示的文档](./docs/vellum-widget-md.md)
+[更新日志](./CHANGELOG.md)
 
 </div>
 
 ![Vellum 渲染的《二分查找》：条形图、公式、逐步演示都在文档里](./samples/assets/binary-search.png)
 
-上图是 Vellum 打开 [`samples/binary-search.md`](./samples/binary-search.md) 的画面：整篇文档由 Agent 一次写成，其中的条形图与可拖动演示直接由文档内的 `vellum-widget` 围栏渲染。GitHub 只会把围栏显示为代码块，在 Vellum 中打开即可查看并交互。
+上图是 Vellum 打开 [`samples/binary-search.md`](./samples/binary-search.md) 的画面：其中的条形图与可拖动演示直接由文档内的 `vellum-widget` 围栏渲染。GitHub 只会把围栏显示为代码块，在 Vellum 中打开即可查看并交互（仓库 [`samples/`](./samples/) 中另附 [`warp-shuffle.md`](./samples/warp-shuffle.md) 与 [`sample.md`](./samples/sample.md)）。
 
 ## 下载与安装
 
@@ -50,23 +49,12 @@ _A warm, parchment-toned Markdown reader for Windows and Linux._
 
 - **隔离沙箱演示**：文档中的 ```` ```vellum-widget ```` 围栏会渲染成独立跨源沙箱内的 SVG 图示或交互式 HTML 演示，断网、禁存储、自适应高度、注入根溢出保护（滚轮手势经过演示区不卡顿）。
 - **按指纹记住授权**：交互式演示首次显示「交互内容 · 点击加载」，点击一次后按内容指纹持久记住授权；全局最多保留 10 个存活实例（LRU 休眠唤醒），离屏自动停帧降载。
+- **实时日志模式（mdlog）**：支持通过 `.mdlog` sidecar 与增量热重载实时预览外部写入的 Markdown 与图示，记录期间顶栏显示「记录中」提示并锁定就地编辑。
 
 ### 底子
 
-- **原生轻量**：Tauri 2 + Rust 后端，随包内嵌 subset 化仓耳今楷与 JetBrains Mono（启动即显、无闪烁）。
+- **原生轻量**：Tauri 2 + Rust 后端，随包内嵌按核心集/扩展集无损拆分的仓耳今楷与 JetBrains Mono（首屏直出、无闪烁）。
 - **本地与多开**：除启动更新检查外完全离线；无账号、不建私有库，读写皆是磁盘上的原文件；双击多篇文档各自独立开窗。
-
-## 让 Agent 写带图与演示的文档
-
-本仓库内置 pi 技能 [`vellum-widget-md`](./pi/skills/vellum-widget-md/)（经 `.pi/settings.json` 自动加载）。在仓库目录启动 pi，直接告诉 Agent：
-
-```text
-用 vellum-widget-md 写一篇二分查找的讲解，保存到 samples/binary-search.md。
-```
-
-Agent 会按「选形态 → 起草 → 自查 → 脚本检查 → 交付」五步写出带静态图或可交互演示的 Markdown，无需额外配置。详见 [docs/vellum-widget-md.md](./docs/vellum-widget-md.md) 与 [`samples/`](./samples/) 示例。
-
-需要边对话边在 Vellum 里实时看排版时，可使用仓库内置的 [mdlog 扩展](./pi/extensions/mdlog/)：在 pi 中运行 `/mdlog <文件路径>`，对话回合与 `vellum_figure` 投递的图示会实时追加成书札版式的 Markdown。
 
 ## 常用快捷键
 
