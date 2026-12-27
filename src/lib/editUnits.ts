@@ -2,12 +2,12 @@ import type { Code, Node, Parent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { gfmFromMarkdown } from "mdast-util-gfm";
-import { math } from "micromark-extension-math";
+import { vellumMath } from "./mathSyntax";
 import { mathFromMarkdown } from "mdast-util-math";
 import { parseFrontmatter } from "./frontmatter";
 
 /// 解析扩展必须与渲染管线（MarkdownDocument 的 REMARK_PLUGINS）一致：
-/// 渲染挂了 remark-gfm 与 remark-math，切分若少挂一个，块区间就会与渲染树错位。
+/// 渲染挂了 remark-gfm 与 remarkVellumMath，切分若少挂一个，块区间就会与渲染树错位。
 /// 文首 frontmatter **不在这里加解析扩展**（不引 remark-frontmatter）：属性卡由
 /// 渲染侧的 rehypeObsidian 换树实现，两边都按 `parseFrontmatter` 的同一区间对齐，
 /// 这里只把区间合并成一块只读单元（见 buildEditUnits 尾部），解析行为保持不变。
@@ -15,7 +15,7 @@ import { parseFrontmatter } from "./frontmatter";
 /// 导出给 `taskList.ts` 共用（任务列表勾选按绝对偏移回写源码）：两处各写一份
 /// 解析选项，迟早会漂移成「标记偏移与块区间对不上」——那正是红线里最贵的一类错。
 export const PARSE_OPTIONS = {
-  extensions: [gfm(), math()],
+  extensions: [gfm(), vellumMath()],
   mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
 };
 

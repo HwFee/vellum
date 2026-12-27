@@ -15,6 +15,9 @@ const MARKDOWN_CORPUS: Array<[string, string]> = [
   ["代码围栏", "```ts\nconst a = 1;\n```\n"],
   ["行内 HTML 段落", "带 <span>行内</span> 标签的段落。\n"],
   ["公式块", "$$\na = b\n$$\n"],
+  ["单行公式块", "$$a = b$$\n"],
+  ["同行开头与行尾闭合多行公式块", "$$\\begin{cases}\nx = 1\n\\end{cases}$$\n"],
+  ["段落紧接公式块", "模型\n$$\\min z=x$$\n$$\\begin{cases}\nx=1\n\\end{cases}$$\n"],
   ["CRLF", "# 标题\r\n\r\n正文\r\n"],
   ["多行引用", "> 行一\n> 行二\n"],
   ["表格", "| a | b |\n| - | - |\n| 1 | 2 |\n"],
@@ -66,6 +69,8 @@ const FRAGMENTS = [
   "---\n",
   "| a | b |\n| - | - |\n| 1 | 2 |\n",
   "$$\na = b\n$$\n",
+  "$$a = b$$\n",
+  "$$\\begin{cases}\nx = 1\n\\end{cases}$$\n",
   "\n",
   "\n\n",
 ];
@@ -155,6 +160,26 @@ describe("buildEditUnits", () => {
     const units = buildEditUnits("$$\na = b\n$$\n");
     expect(units[0].kind).toBe("math");
     expect(units[0].editable).toBe(true);
+  });
+
+  it("单行与同行开头/行尾闭合 $$ 公式块均可编辑且切片精确", () => {
+    const markdown = [
+      "模型",
+      "$$a = b$$",
+      "$$\\begin{cases}",
+      "x = 1",
+      "\\end{cases}$$",
+      "",
+    ].join("\n");
+    const units = buildEditUnits(markdown);
+    expect(units.map((u) => u.kind)).toEqual(["paragraph", "math", "math"]);
+    expect(units.every((u) => u.editable)).toBe(true);
+    expect(markdown.slice(units[0].start, units[0].end)).toBe("模型");
+    expect(markdown.slice(units[1].start, units[1].end)).toBe("$$a = b$$");
+    expect(markdown.slice(units[2].start, units[2].end)).toBe("$$\\begin{cases}\nx = 1\n\\end{cases}$$");
+    for (const unit of units) {
+      expect(spliceUnit(markdown, unit, markdown.slice(unit.start, unit.end))).toBe(markdown);
+    }
   });
 
   it("CRLF 文档的区间按原文偏移计算", () => {

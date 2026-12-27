@@ -195,6 +195,45 @@ describe("MarkdownDocument", () => {
     expect(container.querySelector(".code-block")).not.toBeInTheDocument();
   });
 
+  it("renders multi-line $$ opening-line text and end-of-line closing without swallowing following sections", () => {
+    const markdown = [
+      "$$\\text{s.t.}\\quad\\begin{cases}",
+      "x_{11}+x_{12}\\le u_1,\\\\",
+      "x_{21}+x_{22}\\le u_2",
+      "\\end{cases}$$",
+      "",
+      "## 后续章节",
+      "",
+      "- 列表项",
+    ].join("\n");
+
+    const { container } = render(<MarkdownDocument markdown={markdown} />);
+
+    expect(container.querySelector(".katex-error")).not.toBeInTheDocument();
+    const display = container.querySelector(".katex-display");
+    expect(display).toBeInTheDocument();
+    expect(display).toHaveTextContent("s.t.");
+    expect(container.querySelector("h2")).toHaveTextContent("后续章节");
+    expect(container.querySelector("ul li")).toHaveTextContent("列表项");
+  });
+
+  it("separates single-line $$ display math from a preceding paragraph line without blank line", () => {
+    const markdown = ["**模型（一般形式）**", "$$\\min z=w_{11}x_{11}$$"].join("\n");
+    const { container } = render(<MarkdownDocument markdown={markdown} />);
+
+    expect(container.querySelector(".katex-error")).not.toBeInTheDocument();
+    expect(container.querySelector("p")).toHaveTextContent("模型（一般形式）");
+    expect(container.querySelector("p .katex")).not.toBeInTheDocument();
+    expect(container.querySelector(".katex-display")).toBeInTheDocument();
+  });
+
+  it("keeps $$a$$ 和 $$b$$ inline inside the paragraph", () => {
+    const { container } = render(<MarkdownDocument markdown="$$a$$ 和 $$b$$" />);
+
+    expect(container.querySelector(".katex-display")).not.toBeInTheDocument();
+    expect(container.querySelectorAll("p .katex")).toHaveLength(2);
+  });
+
   it("does not treat currency-style dollar signs as math", () => {
     const { container } = render(
       <MarkdownDocument markdown="价格在 $5 和 $10 之间" />,
@@ -1530,6 +1569,17 @@ plain block
     const wrapper = container.querySelector(".vellum-unit-wrap");
     expect(wrapper).not.toBeNull();
     expect(wrapper).toHaveAttribute("data-vellum-unit", "0");
+  });
+
+  it("编辑视图下单行与同行开头/行尾闭合公式块各自带有对齐的包裹索引", () => {
+    const markdown = ["$$a = b$$", "$$\\begin{cases}", "x = 1", "\\end{cases}$$", ""].join("\n");
+    const units = buildEditUnits(markdown);
+    const { container } = render(<MarkdownDocument markdown={markdown} editable />);
+
+    expect(units.map((u) => u.kind)).toEqual(["math", "math"]);
+    expect(container.querySelectorAll(".katex-display")).toHaveLength(2);
+    const wrappers = Array.from(container.querySelectorAll(".vellum-unit-wrap"));
+    expect(wrappers.map((w) => w.getAttribute("data-vellum-unit"))).toEqual(["0", "1"]);
   });
 
   it("阅读视图（含代码块与 widget 围栏）不产生包裹层，也没有任何块标记", () => {

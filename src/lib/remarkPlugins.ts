@@ -1,8 +1,8 @@
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import type { PluggableList } from "unified";
+import { remarkVellumMath } from "./mathSyntax";
 
 // mdast 节点的最小结构（只声明本文件用到的字段）
 type MdastNode = {
@@ -66,6 +66,6 @@ export const REMARK_PLUGINS: PluggableList = [
   remarkGfm,
   remarkCjkFriendly,
   remarkCjkFriendlyGfmStrikethrough,
-  remarkMath,
+  remarkVellumMath,
   remarkMathCurrencyGuard,
 ];
