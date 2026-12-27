@@ -742,6 +742,19 @@ textarea {
   font-size: 12.5px;
 }
 
+.outline-panel__math .katex {
+  font-size: 0.96em;
+  line-height: 1;
+}
+
+/* 含行内 KaTeX 的目录项禁用 text-overflow: ellipsis：Chromium 的省略号会把 KaTeX 内部的
+   inline-block 公式拆碎并漏出孤立下标；改用裁切 + 右缘柔和渐隐，保持单行整洁。 */
+.outline-panel__link--has-math {
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+
 .outline-panel__link--active {
   position: relative;
   color: var(--brand);
@@ -3955,6 +3968,19 @@ mark.search-match--current {
   transition: none;
 }
 
+/* 长文档（如数百个 KaTeX 公式）的离屏块跳过绘制与合成层构建；
+   避开编辑态（需 ::before 负边距与 display:contents 包裹层）及 widget（离屏停帧走 --parked）。
+   单选择器不拆逗号，保证下方 @media print 同特异度覆写。 */
+.markdown-body:not(.markdown-body--editing) > :not(.mdlog-widget):not(.vellum-unit-wrap) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+.export-view .markdown-body:not(.markdown-body--editing) > :not(.mdlog-widget):not(.vellum-unit-wrap) {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
 /* 打印（二）：文件末尾这一段收纳两类「屏幕态规则排在主打印段之后」的选择器——
    ① 交互块：静态内容保留，只隐去 chrome 题头栏；离屏停帧（--parked）的 iframe 在打印时
       必须恢复可见（停帧按**屏幕视口**判定，落在后几页的 widget 会整块空白）；
@@ -3969,6 +3995,11 @@ mark.search-match--current {
 
   .mdlog-widget__frame--parked {
     visibility: visible;
+  }
+
+  .markdown-body:not(.markdown-body--editing) > :not(.mdlog-widget):not(.vellum-unit-wrap) {
+    content-visibility: visible;
+    contain-intrinsic-size: none;
   }
 
   /* 记录中的呼吸小章是状态指示器，不是文档内容 */

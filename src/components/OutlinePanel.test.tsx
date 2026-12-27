@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { OutlinePanel } from "./OutlinePanel";
+import { extractOutline } from "../lib/outline";
 import type { OutlineHeading } from "../types";
 
 const sampleHeadings: OutlineHeading[] = [
@@ -193,5 +194,26 @@ describe("OutlinePanel", () => {
 
     // 所有正文滚动大纲都跟随：搜索激活（含输入/删除驱动）也不例外
     expect(raf).toHaveBeenCalled();
+  });
+
+  it("renders inline math headings lazily via KaTeX while preserving accessible label and click", async () => {
+    const headings = extractOutline("### (1) 求 $\\|A\\|_1$\n");
+    const handleSelect = vi.fn();
+    render(
+      <OutlinePanel
+        headings={headings}
+        onSelectHeading={handleSelect}
+        {...searchDefaults}
+      />
+    );
+
+    const btn = screen.getByRole("button", { name: "(1) 求 $\\|A\\|_1$" });
+    await waitFor(() => {
+      expect(btn.querySelector(".outline-panel__math .katex")).toBeInTheDocument();
+    });
+    expect(btn.querySelector(".katex-error")).not.toBeInTheDocument();
+
+    fireEvent.click(btn);
+    expect(handleSelect).toHaveBeenCalledWith(headings[0].id);
   });
 });

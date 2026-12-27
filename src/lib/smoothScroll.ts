@@ -19,18 +19,30 @@ export function cancelScrollAnimation(container: HTMLElement): void {
  */
 export function animateScrollTo(
   container: HTMLElement,
-  targetTop: number,
+  targetTop: number | (() => number),
   onComplete?: () => void
 ): () => void {
   cancelScrollAnimation(container);
+  const isDynamic = typeof targetTop === "function";
+  const resolveTarget = isDynamic ? targetTop : () => targetTop;
   const start = container.scrollTop;
-  const delta = targetTop - start;
-  if (delta === 0) return () => {};
+  const initialDelta = resolveTarget() - start;
+  if (initialDelta === 0) return () => {};
 
-  const duration = Math.min(900, 250 + Math.abs(delta) * 0.25);
+  const duration = Math.min(900, 250 + Math.abs(initialDelta) * 0.25);
   const startTime = performance.now();
   let rafId = 0;
   let finished = false;
+  let settleFrames = 0;
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (activeAnimations.get(container) === cancel) {
+      activeAnimations.delete(container);
+    }
+    onComplete?.();
+  };
 
   const cancel = () => {
     if (finished) return;
@@ -43,18 +55,30 @@ export function animateScrollTo(
     onComplete?.();
   };
 
+  const settle = () => {
+    if (finished) return;
+    const currentTarget = resolveTarget();
+    if (Math.abs(currentTarget - container.scrollTop) > 2 && settleFrames < 5) {
+      container.scrollTop = Math.round(currentTarget);
+      settleFrames += 1;
+      rafId = requestAnimationFrame(settle);
+      return;
+    }
+    finish();
+  };
+
   const step = (now: number) => {
     if (finished) return;
     const t = Math.min(1, (now - startTime) / duration);
-    container.scrollTop = Math.round(start + delta * easeOutCubic(t));
+    const currentTarget = resolveTarget();
+    container.scrollTop = Math.round(start + (currentTarget - start) * easeOutCubic(t));
     if (t < 1) {
       rafId = requestAnimationFrame(step);
+    } else if (isDynamic) {
+      // content-visibility: auto 块进入视口后可能修正真实高度，额外补最多 3 帧贴齐检查
+      rafId = requestAnimationFrame(settle);
     } else {
-      finished = true;
-      if (activeAnimations.get(container) === cancel) {
-        activeAnimations.delete(container);
-      }
-      onComplete?.();
+      finish();
     }
   };
   rafId = requestAnimationFrame(step);

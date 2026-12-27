@@ -24,10 +24,15 @@ export type LibraryRef = {
 /// （`MarkdownDocument.tsx` 的 `resolveHeadingId`）必须同宽，改一处就得改另一处。
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
+export type OutlineSegment =
+  | { type: "text"; value: string }
+  | { type: "math"; value: string };
+
 export type OutlineHeading = {
   id: string;
   level: HeadingLevel;
   text: string;
+  segments?: OutlineSegment[];
 };
 
 export type DocumentState =

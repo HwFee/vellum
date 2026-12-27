@@ -1,9 +1,11 @@
 import type { Heading, Node, Parent, Root } from "mdast";
-import type { HeadingLevel, OutlineHeading } from "../types";
+import type { HeadingLevel, OutlineHeading, OutlineSegment } from "../types";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { toString } from "mdast-util-to-string";
 import { gfm } from "micromark-extension-gfm";
 import { gfmFromMarkdown } from "mdast-util-gfm";
+import { mathFromMarkdown } from "mdast-util-math";
+import { vellumMath } from "./mathSyntax";
+import { isCurrencyInlineMath } from "./remarkPlugins";
 
 export function slugify(text: string): string {
   return (
@@ -26,10 +28,81 @@ function isAtxHeading(sourceLines: string[], node: Heading): boolean {
   return /^#{1,6}\s/.test(line.trimStart());
 }
 
+function extractHeadingContent(
+  heading: Heading,
+  source: string
+): { text: string; segments?: OutlineSegment[] } {
+  const raw: OutlineSegment[] = [];
+
+  function collect(node: Node) {
+    if (node.type === "inlineMath") {
+      const start = node.position?.start?.offset;
+      const end = node.position?.end?.offset;
+      if (start !== undefined && end !== undefined && isCurrencyInlineMath(source, start, end)) {
+        raw.push({ type: "text", value: source.slice(start, end) });
+      } else {
+        raw.push({ type: "math", value: String((node as { value?: string }).value ?? "") });
+      }
+      return;
+    }
+
+    if (isParent(node)) {
+      for (const child of node.children) {
+        collect(child);
+      }
+      return;
+    }
+
+    if (node.type === "image") {
+      const alt = String((node as { alt?: string }).alt ?? "");
+      if (alt) raw.push({ type: "text", value: alt });
+      return;
+    }
+
+    if ("value" in node && typeof (node as { value?: unknown }).value === "string") {
+      raw.push({ type: "text", value: (node as { value: string }).value });
+    }
+  }
+
+  for (const child of heading.children) {
+    collect(child);
+  }
+
+  const merged: OutlineSegment[] = [];
+  for (const seg of raw) {
+    if (!seg.value && seg.type === "text") continue;
+    const prev = merged[merged.length - 1];
+    if (seg.type === "text" && prev?.type === "text") {
+      prev.value += seg.value;
+    } else {
+      merged.push({ ...seg });
+    }
+  }
+
+  if (merged.length > 0 && merged[0].type === "text") {
+    merged[0].value = merged[0].value.trimStart();
+    if (!merged[0].value) merged.shift();
+  }
+  if (merged.length > 0 && merged[merged.length - 1].type === "text") {
+    merged[merged.length - 1].value = merged[merged.length - 1].value.trimEnd();
+    if (!merged[merged.length - 1].value) merged.pop();
+  }
+
+  const text = merged
+    .map((s) => (s.type === "math" ? `$${s.value}$` : s.value))
+    .join("")
+    .trim();
+
+  if (merged.some((s) => s.type === "math")) {
+    return { text, segments: merged };
+  }
+  return { text };
+}
+
 export function extractOutline(markdown: string): OutlineHeading[] {
   const tree = fromMarkdown(markdown, {
-    extensions: [gfm()],
-    mdastExtensions: [gfmFromMarkdown()],
+    extensions: [gfm(), vellumMath()],
+    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   }) as Root;
 
   const headings: OutlineHeading[] = [];
@@ -45,7 +118,7 @@ export function extractOutline(markdown: string): OutlineHeading[] {
         heading.depth <= 6 &&
         isAtxHeading(lines, heading)
       ) {
-        const text = toString(heading).trim();
+        const { text, segments } = extractHeadingContent(heading, markdown);
         let baseId = slugify(text) || "heading";
 
         let id = baseId;
@@ -57,7 +130,11 @@ export function extractOutline(markdown: string): OutlineHeading[] {
         usedIds.add(id);
         nextSuffix.set(baseId, suffix);
 
-        headings.push({ id, level: heading.depth as HeadingLevel, text });
+        headings.push(
+          segments
+            ? { id, level: heading.depth as HeadingLevel, text, segments }
+            : { id, level: heading.depth as HeadingLevel, text }
+        );
       }
     }
 

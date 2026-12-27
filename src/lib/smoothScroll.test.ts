@@ -122,4 +122,34 @@ describe("animateScrollTo", () => {
 
     expect(cancelSpy).toHaveBeenCalled();
   });
+
+  it("converges onto a dynamic getter target when layout shifts mid-animation", () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const callbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
+
+    let target = 1000;
+    const container = makeContainer(0);
+    const onFinish = vi.fn();
+    animateScrollTo(container, () => target, onFinish);
+
+    // 动画中段目标因离屏块展开而偏移
+    now = 250;
+    target = 1350;
+    callbacks.shift()!(now);
+    expect(container.scrollTop).toBeGreaterThan(1000);
+
+    // 动画到达时长终点后，再补一次 settle 检查贴齐新目标
+    now = 500;
+    callbacks.shift()!(now);
+    target = 1380;
+    while (callbacks.length > 0) callbacks.shift()!(now);
+
+    expect(container.scrollTop).toBe(1380);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,8 +1,24 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildOutlineTree, type OutlineNode } from "../lib/outline";
 import { animateScrollTo } from "../lib/smoothScroll";
 import { HEADING_LABELS, type HeadingScript } from "../lib/headingLabels";
 import type { OutlineHeading } from "../types";
+
+// 懒加载 KaTeX：保持其独立分块，不进入启动主包 index-*.js
+type KatexModule = typeof import("katex").default;
+let cachedKatex: KatexModule | null = null;
+let katexPromise: Promise<KatexModule> | null = null;
+
+function loadKatex(): Promise<KatexModule> {
+  if (cachedKatex) return Promise.resolve(cachedKatex);
+  if (!katexPromise) {
+    katexPromise = import("katex").then((mod) => {
+      cachedKatex = mod.default ?? (mod as unknown as KatexModule);
+      return cachedKatex;
+    });
+  }
+  return katexPromise;
+}
 
 type OutlinePanelProps = {
   headings: OutlineHeading[];
@@ -76,10 +92,12 @@ function OutlineItems({
   nodes,
   activeHeadingId,
   onSelectHeading,
+  renderedMath,
 }: {
   nodes: OutlineNode[];
   activeHeadingId?: string;
   onSelectHeading?: (id: string) => void;
+  renderedMath: ReadonlyMap<string, string>;
 }) {
   return (
     <ul className="outline-panel__list">
@@ -91,7 +109,7 @@ function OutlineItems({
           <li key={node.id} className="outline-panel__item">
             <button
               type="button"
-              className={`outline-panel__link outline-panel__link--l${node.level} ${node.id === activeHeadingId ? "outline-panel__link--active" : ""}`}
+              className={`outline-panel__link outline-panel__link--l${node.level} ${node.segments?.length ? "outline-panel__link--has-math" : ""} ${node.id === activeHeadingId ? "outline-panel__link--active" : ""}`}
               aria-label={node.text || undefined}
               title={node.text || undefined}
               onClick={() => onSelectHeading?.(node.id)}
@@ -99,13 +117,28 @@ function OutlineItems({
               {numeral !== null && (
                 <span className="outline-panel__num">{numeral}、</span>
               )}
-              {node.text || "\u00A0"}
+              {node.segments && node.segments.length > 0
+                ? node.segments.map((seg, i) => {
+                    if (seg.type === "text") return seg.value;
+                    const html = renderedMath.get(seg.value);
+                    return html ? (
+                      <span
+                        key={i}
+                        className="outline-panel__math"
+                        dangerouslySetInnerHTML={{ __html: html }}
+                      />
+                    ) : (
+                      seg.value
+                    );
+                  })
+                : node.text || "\u00A0"}
             </button>
             {node.children.length > 0 ? (
               <OutlineItems
                 nodes={node.children}
                 activeHeadingId={activeHeadingId}
                 onSelectHeading={onSelectHeading}
+                renderedMath={renderedMath}
               />
             ) : null}
           </li>
@@ -135,6 +168,42 @@ export function OutlinePanel({
   const isSearching = searchQuery.length > 0;
   // 大纲树只在 headings 变化时重建，搜索输入等高频渲染不再重复计算
   const outlineTree = useMemo(() => buildOutlineTree(headings), [headings]);
+  const hasMathHeadings = useMemo(
+    () => headings.some((h) => Boolean(h.segments?.length)),
+    [headings]
+  );
+  const [katex, setKatex] = useState<KatexModule | null>(() => cachedKatex);
+
+  useEffect(() => {
+    if (!hasMathHeadings || katex) return;
+    let cancelled = false;
+    void loadKatex().then((mod) => {
+      if (!cancelled) setKatex(() => mod);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasMathHeadings, katex]);
+
+  const renderedMath = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!katex || !hasMathHeadings) return map;
+    for (const h of headings) {
+      if (!h.segments) continue;
+      for (const seg of h.segments) {
+        if (seg.type !== "math" || map.has(seg.value)) continue;
+        map.set(
+          seg.value,
+          katex.renderToString(seg.value, {
+            throwOnError: false,
+            strict: "ignore",
+            displayMode: false,
+          })
+        );
+      }
+    }
+    return map;
+  }, [headings, hasMathHeadings, katex]);
 
   // 所有正文滚动（普通滚动、搜索输入/删除/导航跳转）都会经滚动监听更新
   // activeHeadingId，大纲始终跟随。高频变化时原生 smooth scrollIntoView 被连续打断
@@ -238,6 +307,7 @@ export function OutlinePanel({
             nodes={outlineTree}
             activeHeadingId={activeHeadingId}
             onSelectHeading={onSelectHeading}
+            renderedMath={renderedMath}
           />
         )}
       </div>

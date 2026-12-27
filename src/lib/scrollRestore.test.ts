@@ -2,14 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutlineHeading } from "../types";
 import type { ScrollPositionRecord } from "./scrollMemory";
 
-const animateScrollToMock = vi.fn((_container: HTMLElement, _targetTop: number, _onComplete?: () => void) => () => {});
 const cancelScrollAnimationMock = vi.fn((_container: HTMLElement) => {});
 
 vi.mock("./smoothScroll", () => ({
-  animateScrollTo: (container: HTMLElement, targetTop: number, onComplete?: () => void) =>
-    onComplete
-      ? animateScrollToMock(container, targetTop, onComplete)
-      : animateScrollToMock(container, targetTop),
   cancelScrollAnimation: (container: HTMLElement) => cancelScrollAnimationMock(container),
 }));
 
@@ -222,7 +217,6 @@ describe("resolveBlockElement", () => {
 describe("restoreScrollPosition", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
-    animateScrollToMock.mockClear();
     cancelScrollAnimationMock.mockClear();
   });
   afterEach(() => {
@@ -241,20 +235,20 @@ describe("restoreScrollPosition", () => {
       { ratio: 0.5, anchorId: "sec", anchorIndex: 0, offset: 80 },
       outline(["sec"])
     );
-    expect(animateScrollToMock).toHaveBeenCalledWith(container, 1180);
+    expect(container.scrollTop).toBe(1180);
   });
 
   it("锚点丢失时退回比例兜底", () => {
     const container = makeContainer(0, 3000, 500);
     const content = document.createElement("div");
     restoreScrollPosition(container, content, { ratio: 0.4 }, []);
-    expect(animateScrollToMock).toHaveBeenCalledWith(container, 1000); // 0.4 * (3000-500)
+    expect(container.scrollTop).toBe(1000); // 0.4 * (3000-500)
   });
 
   it("无标题时按块锚点恢复（末尾追加后总高变大也不错位）", () => {
     // mdlog 场景：文档在记录期间从 3000 高涨到 6000 高，比例 0.4 会落到 2200，
     // 但块锚点锁定的是同一个顶层块——目标 = 当前 scrollTop + 块视口位移 + 偏移
-    const container = makeContainer(1000, 6000, 500);
+    const container = makeContainer(500, 6000, 500);
     const content = document.createElement("div");
     const body = document.createElement("div");
     body.className = "markdown-body";
@@ -263,7 +257,7 @@ describe("restoreScrollPosition", () => {
     for (let i = 0; i < 5; i++) {
       const el = document.createElement("p");
       body.appendChild(el);
-      mockRect(el, 100 * i - 350); // 第 3 块 top=-150
+      mockRect(el, 100 * i + 150); // 第 3 块 top=350
     }
     restoreScrollPosition(
       container,
@@ -271,8 +265,8 @@ describe("restoreScrollPosition", () => {
       { ratio: 0.4, blockIndex: 2, blockOffset: 150 },
       []
     );
-    // 目标 = 1000 + (-150) + 150 = 1000（块顶恰好在偏移位置 → 不动）
-    expect(animateScrollToMock).toHaveBeenCalledWith(container, 1000);
+    // 目标 = 500 + 350 + 150 = 1000（按块锚点而非比例 2200）
+    expect(container.scrollTop).toBe(1000);
   });
 
   it("标题锚点优先于块锚点", () => {
@@ -293,7 +287,58 @@ describe("restoreScrollPosition", () => {
       outline(["sec"])
     );
     // 走标题锚点：1000 + 100 + 80 = 1180（而非块锚点的 1000 + 400 - 400）
-    expect(animateScrollToMock).toHaveBeenCalledWith(container, 1180);
+    expect(container.scrollTop).toBe(1180);
+  });
+
+  it("内容尺寸变化时 ResizeObserver 即时重锚定，且取消后不再响应", () => {
+    let roCallback: ResizeObserverCallback | null = null;
+    const OrigRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    try {
+      let now = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      let scrollHeight = 3000;
+      const container = document.createElement("div");
+      let top = 0;
+      Object.defineProperty(container, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => { top = v; },
+      });
+      Object.defineProperty(container, "scrollHeight", {
+        configurable: true,
+        get: () => scrollHeight,
+      });
+      Object.defineProperty(container, "clientHeight", { configurable: true, value: 500 });
+      mockRect(container, 0);
+
+      const content = document.createElement("div");
+      const cancel = restoreScrollPosition(container, content, { ratio: 0.4 }, []);
+      expect(top).toBe(1000);
+
+      // 超过最小间隔后 scrollHeight 增长：直接瞬时重锚定到 1400
+      now = 200;
+      scrollHeight = 4000;
+      (roCallback as ResizeObserverCallback | null)?.([], {} as ResizeObserver);
+      expect(top).toBe(1400);
+
+      // 取消守护后不再跟随尺寸变化
+      cancel();
+      now = 400;
+      scrollHeight = 5000;
+      (roCallback as ResizeObserverCallback | null)?.([], {} as ResizeObserver);
+      expect(top).toBe(1400);
+    } finally {
+      globalThis.ResizeObserver = OrigRO;
+    }
   });
 
   it("用户滚动时结束守护并取消动画", () => {
@@ -308,6 +353,7 @@ describe("restoreScrollPosition", () => {
     const container = makeContainer(0, 3000, 500);
     const content = document.createElement("div");
     restoreScrollPosition(container, content, { ratio: 0.4 }, []);
+    cancelScrollAnimationMock.mockClear();
 
     // 拖 thumb 直接写 container.scrollTop，不产生 wheel/touch/keydown；
     // 若守护不认这个信号，下一次内容 resize 会把用户拖走的位置又拉回锚点。
@@ -326,6 +372,7 @@ describe("restoreScrollPosition", () => {
     const container = makeContainer(0, 3000, 500);
     const content = document.createElement("div");
     const cancel = restoreScrollPosition(container, content, { ratio: 0.4 }, []);
+    cancelScrollAnimationMock.mockClear();
     cancel();
     container.dispatchEvent(new Event("wheel"));
     expect(cancelScrollAnimationMock).not.toHaveBeenCalled();
@@ -335,6 +382,7 @@ describe("restoreScrollPosition", () => {
     const container = makeContainer(0, 3000, 500);
     const content = document.createElement("div");
     const cancel = restoreScrollPosition(container, content, { ratio: 0.4 }, []);
+    cancelScrollAnimationMock.mockClear();
     cancel();
     container.dispatchEvent(new CustomEvent("vellum:scrollbar-drag", { bubbles: true }));
     expect(cancelScrollAnimationMock).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import { animateScrollTo, cancelScrollAnimation } from "./smoothScroll";
+import { cancelScrollAnimation } from "./smoothScroll";
 import type { ScrollPositionRecord } from "./scrollMemory";
 import type { OutlineHeading } from "../types";
 
@@ -176,10 +176,39 @@ export function restoreScrollPosition(
   let done = false;
   let lastReanchor = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let settleRaf: number | null = null;
+  let settleCount = 0;
+
+  const snapToTarget = (): boolean => {
+    const target = computeTarget();
+    if (Math.abs(target - container.scrollTop) > 1) {
+      container.scrollTop = target;
+      return true;
+    }
+    return false;
+  };
+
+  // content-visibility: auto 离屏块在初次跳入视口后最多补 3 帧瞬时贴齐，
+  // 避免滑行扫过沿途未渲染公式块触发全量排版与高度坍缩卡顿
+  const scheduleSettle = () => {
+    if (done || settleRaf !== null || settleCount >= 3) return;
+    settleRaf = requestAnimationFrame(() => {
+      settleRaf = null;
+      if (done) return;
+      settleCount += 1;
+      if (snapToTarget()) {
+        scheduleSettle();
+      }
+    });
+  };
 
   const cleanup = () => {
     if (done) return;
     done = true;
+    if (settleRaf !== null) {
+      cancelAnimationFrame(settleRaf);
+      settleRaf = null;
+    }
     observer.disconnect();
     container.removeEventListener("wheel", endByUser);
     container.removeEventListener("touchstart", endByUser);
@@ -201,14 +230,14 @@ export function restoreScrollPosition(
     if (done) return;
     const now = performance.now();
     if (now - lastReanchor < REANCHOR_MIN_INTERVAL_MS) return;
-    const target = computeTarget();
-    if (Math.abs(target - container.scrollTop) <= 1) return;
-    lastReanchor = now;
-    // 同容器新动画自动顶掉旧的，从当前位置接续，无跳变
-    animateScrollTo(container, target);
+    if (snapToTarget()) {
+      lastReanchor = now;
+    }
   });
 
-  animateScrollTo(container, computeTarget());
+  cancelScrollAnimation(container);
+  container.scrollTop = computeTarget();
+  scheduleSettle();
   observer.observe(contentEl);
   container.addEventListener("wheel", endByUser, { passive: true });
   container.addEventListener("touchstart", endByUser, { passive: true });

@@ -18,7 +18,7 @@ export function useHeadingIdResolver(headings?: OutlineHeading[]) {
       const group = exact.get(key) ?? [];
       group.push(heading);
       exact.set(key, group);
-      if (heading.text.includes("$")) {
+      if (heading.segments?.some((s) => s.type === "math") || heading.text.includes("$")) {
         const formulas = math.get(heading.level) ?? [];
         formulas.push(heading);
         math.set(heading.level, formulas);

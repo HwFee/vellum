@@ -14,8 +14,28 @@ type MdastNode = {
 
 // micromark-extension-math 的语法没有 Pandoc 的货币保护规则，会把
 // 「价格在 $5 和 $10 之间」里的 $5 和 $ 误判为行内公式。
-// 这里按节点位置回查原文，套用 Pandoc 的判定规则：
-// 开 $ 后紧跟空格、闭 $ 前是空格、或闭 $ 紧跟 ASCII 数字 → 不是公式，还原为文本。
+// 按节点位置回查原文，套用 Pandoc 的判定规则：
+// 开 $ 后紧跟空格、闭 $ 前是空格、或闭 $ 紧跟 ASCII 数字 → 不是公式。
+export function isCurrencyInlineMath(source: string, start: number, end: number): boolean {
+  if (end <= start + 1) return false;
+  let openLength = 0;
+  while (source[start + openLength] === "$") openLength += 1;
+  let closeLength = 0;
+  while (source[end - 1 - closeLength] === "$") closeLength += 1;
+
+  const afterOpen = source[start + openLength];
+  const beforeClose = source[end - closeLength - 1];
+  const afterClose = source[end];
+
+  return (
+    afterOpen === " " ||
+    afterOpen === "\t" ||
+    beforeClose === " " ||
+    beforeClose === "\t" ||
+    (afterClose !== undefined && afterClose >= "0" && afterClose <= "9")
+  );
+}
+
 function remarkMathCurrencyGuard() {
   return (tree: MdastNode, file: { value?: unknown }) => {
     const source = typeof file.value === "string" ? file.value : "";
@@ -28,27 +48,9 @@ function remarkMathCurrencyGuard() {
         if (child.type === "inlineMath") {
           const start = child.position?.start.offset;
           const end = child.position?.end.offset;
-          if (start !== undefined && end !== undefined && end > start + 1) {
-            let openLength = 0;
-            while (source[start + openLength] === "$") openLength += 1;
-            let closeLength = 0;
-            while (source[end - 1 - closeLength] === "$") closeLength += 1;
-
-            const afterOpen = source[start + openLength];
-            const beforeClose = source[end - closeLength - 1];
-            const afterClose = source[end];
-
-            const looksLikeCurrency =
-              afterOpen === " " ||
-              afterOpen === "\t" ||
-              beforeClose === " " ||
-              beforeClose === "\t" ||
-              (afterClose !== undefined && afterClose >= "0" && afterClose <= "9");
-
-            if (looksLikeCurrency) {
-              node.children[index] = { type: "text", value: source.slice(start, end) };
-              continue;
-            }
+          if (start !== undefined && end !== undefined && isCurrencyInlineMath(source, start, end)) {
+            node.children[index] = { type: "text", value: source.slice(start, end) };
+            continue;
           }
         }
         visit(child);

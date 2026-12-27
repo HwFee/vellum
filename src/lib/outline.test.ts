@@ -222,6 +222,40 @@ describe("extractOutline", () => {
     expect(outline.map((h) => h.id)).toEqual(["same", "same-1", "same-2"]);
     expect(outline.map((h) => h.text)).toEqual(["Same", "Same", "Same"]);
   });
+
+  it("extracts inline math segments preserving raw LaTeX escapes like \\|", () => {
+    const outline = extractOutline("### (1) 求 $\\|A\\|_1$\n");
+    expect(outline).toEqual([
+      {
+        id: "1-求-a1",
+        level: 3,
+        text: "(1) 求 $\\|A\\|_1$",
+        segments: [
+          { type: "text", value: "(1) 求 " },
+          { type: "math", value: "\\|A\\|_1" },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps currency-style dollar signs as plain text without segments", () => {
+    const outline = extractOutline("### 价格在 $5 和 $10 之间\n");
+    expect(outline).toHaveLength(1);
+    expect(outline[0].text).toBe("价格在 $5 和 $10 之间");
+    expect(outline[0].segments).toBeUndefined();
+  });
+
+  it("splits multiple inline math expressions into alternating text/math segments", () => {
+    const outline = extractOutline("### 设 $A=LU$，$L$ 为单位下三角阵\n");
+    expect(outline).toHaveLength(1);
+    expect(outline[0].segments).toEqual([
+      { type: "text", value: "设 " },
+      { type: "math", value: "A=LU" },
+      { type: "text", value: "，" },
+      { type: "math", value: "L" },
+      { type: "text", value: " 为单位下三角阵" },
+    ]);
+  });
 });
 
 describe("slugify", () => {

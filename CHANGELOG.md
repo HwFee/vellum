@@ -4,6 +4,21 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.13.4] - 2026-12-27
+
+### 修复
+
+- **支持单行与同行开头 / 行尾闭合的 `$$` 块级公式围栏**：自定义 `mathFlow`（`src/lib/mathSyntax.ts`）修复上游 `micromark-extension-math@3.1.0` 将开行 `$$` 后内容误作 fence meta 丢弃或无法识别行尾 `$$` 闭合而吞掉后续章节的问题；同步接入渲染管线与块级编辑单元切分，保持源码偏移一致，并继续兼容货币保护、行内回退、容器嵌套、缩进边界与 CRLF 换行。
+- **修复打开文档后 5 秒内点击侧栏目录或锚点被拽回旧位置**：`useSmoothNav.animateContainerTo` 启动程序化跳转前取消 `scrollRestore` 的落位守护，避免滚动经过 `content-visibility: auto` 离屏块触发 `ResizeObserver` 将视口拉回原阅读位置。
+- **修复打开文档恢复阅读位置时的滑动卡顿**：`restoreScrollPosition` 改为直接瞬移落位 + 最多 3 帧瞬时贴齐与 `ResizeObserver` 即时重锚定，避免慢速滑行扫过沿途大量 `content-visibility: auto` 离屏公式块引发实时排版与高度坍缩卡顿。
+- **修复含行内公式的超长目录项被省略号拆碎**：对含公式的目录按钮（`.outline-panel__link--has-math`）禁用 `text-overflow: ellipsis`，改用裁切加右缘柔和渐隐，消除孤立下标碎片。
+
+### 新增 / 优化
+
+- **左侧目录支持行内数学公式渲染**：`extractOutline` 接入 `vellumMath` 与货币保护规则（复用 `isCurrencyInlineMath`），保留 `\|` 等原始 LaTeX 转义；`OutlinePanel` 通过动态 `import("katex")` 懒加载渲染目录公式，`katex` 保持独立分块不增大启动主包体积。
+- **大幅优化长公式文档滚动与侧栏切换流畅度**：对阅读态顶层块启用 `content-visibility: auto; contain-intrinsic-size: auto 48px;`（在 `.export-view` 与 `@media print` 复位，避开编辑态与 widget），配合 `animateScrollTo` 按 `scrollHeight` 变化动态重测与最多 5 帧 `settle` 补齐。真机 WebView2 CDP 实测 `2023春季学期_解析.md`（792 公式 / 53,130 DOM 节点）：点击侧栏跳转（第 5 题 `p50 4.2ms / p95 16.6ms / max 25.0ms`，第 9 题 `p50 4.2ms / p95 16.7ms / max 33.2ms`）及侧栏收起/展开（`max 29.1ms / 29.2ms`）的 `> 50ms` 掉帧全部归零，长距离跳转落位误差 `< 1px`（`-0.4px` / `-0.3px`）。
+- **新增数学与 Markdown 边界样本及单测**：添加 `samples/math-edge-cases/`（6 份可逐一打开验收的边界文档）与 `src/lib/mathEdgeCases.test.tsx`。
+
 ## [1.13.3] - 2026-12-02
 
 ### 修复

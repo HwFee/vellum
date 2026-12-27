@@ -4499,7 +4499,7 @@ dependencies = [
 
 [[package]]
 name = "vellum"
-version = "1.13.3"
+version = "1.13.4"
 dependencies = [
  "base64 0.22.1",
  "dirs",

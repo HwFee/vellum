@@ -1286,8 +1286,8 @@ test("sticks to bottom and launches settle guard when hot reload occurs near bot
   });
 
   await waitFor(() => expect(screen.getByText("Appended new lines.")).toBeInTheDocument());
-  // 新内容渲染后 scrollTop 必须被设为最新的 scrollHeight (落底)
-  expect(scrollContainer.scrollTop).toBe(scrollContainer.scrollHeight);
+  // 新内容渲染后 scrollTop 必须落到真实可滚底部（scrollHeight - clientHeight = 600）
+  expect(scrollContainer.scrollTop).toBe(scrollContainer.scrollHeight - scrollContainer.clientHeight);
 });
 
 test("does not stick to bottom on hot reload while mdlog is active, preserving the reading position", async () => {
@@ -2134,9 +2134,9 @@ test("layout effect arbitrates scroll on hot reload even when markdown content i
   expect(
     backendInvoke.mock.calls.filter(([command]) => command === "load_document")
   ).toHaveLength(2);
-  // 贴底仲裁写入 scrollHeight（rAF 已断，缓动不会覆盖它）：
+  // 贴底仲裁瞬时落到真实可滚底部（scrollHeight - clientHeight = 400）：
   // 去掉 reloadTick 依赖或删掉贴底分支，这里都会停在 380
-  expect(container.scrollTop).toBe(1000);
+  expect(container.scrollTop).toBe(400);
   // 贴底分支同时按 ratio 1 重锚（与既有 P6 用例同一判据）
   expect(restoreSpy).toHaveBeenCalledWith(
     expect.anything(),
